@@ -31,8 +31,8 @@ class VragPlayerUnitTest {
             OfflineDemoAudioGenerator.writeSynthesizedWav(outFile, spec)
 
             assertTrue("WAV file should exist", outFile.exists())
-            // 22050 Hz * 24 sec * 2 bytes/sample + 44 byte header
-            val expectedBytes = 22050 * 24 * 2 + 44L
+            // 16000 Hz * 12 sec * 2 bytes/sample + 44 byte header
+            val expectedBytes = OfflineDemoAudioGenerator.SAMPLE_RATE * OfflineDemoAudioGenerator.DURATION_SECONDS * 2 + 44L
             assertEquals(expectedBytes, outFile.length())
 
             val bytes = outFile.readBytes()
@@ -43,7 +43,7 @@ class VragPlayerUnitTest {
 
             // Verify actual audio energy in the middle of the track (not silence!)
             var maxAbsSample = 0
-            val startOffset = 44 + 22050 * 2 * 3 // 3 seconds in
+            val startOffset = 44 + OfflineDemoAudioGenerator.SAMPLE_RATE * 2 * 2 // 2 seconds in
             for (i in startOffset until startOffset + 4096 step 2) {
                 val lo = bytes[i].toInt() and 0xFF
                 val hi = bytes[i + 1].toInt() shl 8
@@ -89,8 +89,12 @@ class VragPlayerUnitTest {
         repo.recordTrackPlay(90003L, day5)
         assertEquals(1, repo.stats.value.currentStreakDays)
 
-        // 60 seconds of playback = 1.0 minute after flush
-        repeat(60) { repo.addPlaySecond(day5) }
+        // Buffering avoids 1Hz StateFlow emissions: 10s shouldn't emit yet
+        repeat(10) { repo.addPlaySecond(day5) }
+        assertEquals(0.0f, repo.stats.value.totalPlayTimeMinutes, 0.001f)
+
+        // Reaching 60s total (50 more seconds) + flush = 1.0 minute
+        repeat(50) { repo.addPlaySecond(day5) }
         repo.flushPlayTime()
         assertEquals(1.0f, repo.stats.value.totalPlayTimeMinutes, 0.02f)
 
@@ -115,7 +119,7 @@ class VragPlayerUnitTest {
 
         // Contrast helper chooses dark ink on bright accents and white ink on dark accents
         assertEquals(Color.White, Color(0xFF1A1A22).contrastingOnColor())
-        assertEquals(Color(0xFF121216), Color(0xFFF5F3EF).contrastingOnColor())
+        assertEquals(Color(0xFF111116), Color(0xFFF5F3EF).contrastingOnColor())
         assertNotEquals(StudioCoral, StudioCoral.contrastingOnColor())
     }
 

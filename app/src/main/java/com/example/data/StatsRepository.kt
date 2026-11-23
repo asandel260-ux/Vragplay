@@ -30,7 +30,8 @@ class StatsRepository internal constructor(
     private val _stats = MutableStateFlow(loadFromPrefs())
     val stats: StateFlow<ListeningStats> = _stats.asStateFlow()
 
-    private var unsavedPlaySeconds = 0
+    private var bufferedSeconds = 0
+    private var bufferedDate: String = todayString()
 
     private fun dateFormat() = SimpleDateFormat("yyyy-MM-dd", Locale.US)
 
@@ -137,35 +138,41 @@ class StatsRepository internal constructor(
     }
 
     /**
-     * Accumulates play time in memory and flushes to disk every 15 seconds (or via [flushPlayTime])
-     * to avoid 1Hz SharedPreferences disk writes.
+     * Buffers listening seconds without emitting StateFlow updates every second
+     * (prevents 1Hz UI recomposition across screens on low-end phones).
+     * Emits & persists cleanly every 30 seconds or when [flushPlayTime] is called.
      */
     fun addPlaySecond(nowMs: Long = System.currentTimeMillis()) {
-        val current = _stats.value
         val today = todayString(nowMs)
+        if (today != bufferedDate && bufferedSeconds > 0) {
+            flushPlayTime(bufferedDate)
+        }
+        bufferedDate = today
+        bufferedSeconds++
+        if (bufferedSeconds >= 30) {
+            flushPlayTime(today)
+        }
+    }
+
+    fun flushPlayTime(today: String = bufferedDate) {
+        if (bufferedSeconds <= 0) return
+        val deltaMin = bufferedSeconds / 60f
+        bufferedSeconds = 0
+
+        val current = _stats.value
         val lastDate = prefs.getString("last_played_date", "") ?: ""
         val baseToday = if (lastDate == today) current.todayPlayTimeMinutes else 0f
 
-        val deltaMin = 1f / 60f
         val next = current.copy(
             totalPlayTimeMinutes = current.totalPlayTimeMinutes + deltaMin,
             todayPlayTimeMinutes = baseToday + deltaMin
         )
         _stats.value = next
 
-        unsavedPlaySeconds++
-        if (lastDate != today || unsavedPlaySeconds >= 15) {
-            flushPlayTime(today)
-        }
-    }
-
-    fun flushPlayTime(today: String = todayString()) {
-        unsavedPlaySeconds = 0
-        val current = _stats.value
         prefs.edit()
             .putString("last_played_date", today)
-            .putFloat("total_play_time_minutes", current.totalPlayTimeMinutes)
-            .putFloat("today_play_time_minutes", current.todayPlayTimeMinutes)
+            .putFloat("total_play_time_minutes", next.totalPlayTimeMinutes)
+            .putFloat("today_play_time_minutes", next.todayPlayTimeMinutes)
             .apply()
     }
 }

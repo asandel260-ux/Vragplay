@@ -12,6 +12,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
@@ -19,84 +20,82 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
 enum class ThemeMode(val key: String, val label: String) {
-    DARK_STUDIO("dark_studio", "Obsidian Studio"),
-    OLED_BLACK("oled_black", "OLED True Black"),
-    LIGHT_STUDIO("light_studio", "Warm Ivory"),
-    SYSTEM_DYNAMIC("system_dynamic", "System Dynamic");
+    DARK_STUDIO("dark_studio", "Dark"),
+    OLED_BLACK("oled_black", "AMOLED Black"),
+    LIGHT_STUDIO("light_studio", "Light"),
+    SYSTEM_DYNAMIC("system_dynamic", "System");
 
     companion object {
         fun fromKey(key: String?): ThemeMode = entries.find { it.key == key } ?: DARK_STUDIO
     }
 }
 
-private fun buildDarkStudioScheme(accent: Color, oledBlack: Boolean): ColorScheme {
-    val bg = if (oledBlack) OledBlackBg else StudioObsidianBg
-    val surface = if (oledBlack) OledBlackSurface else StudioObsidianSurface
-    val surfaceHigh = if (oledBlack) OledBlackSurfaceHigh else StudioObsidianSurfaceHigh
-    val surfaceHighest = if (oledBlack) OledBlackSurfaceHighest else StudioObsidianSurfaceHighest
-    val primaryContainer = lerp(surfaceHigh, accent, 0.22f)
-    val secondary = lerp(accent, StudioChampagne, 0.45f)
+private fun buildDarkScheme(accent: Color, oledBlack: Boolean): ColorScheme {
+    val bg = if (oledBlack) OledBg else DarkBg
+    val surface = if (oledBlack) OledSurface else DarkSurface
+    val surfaceHigh = if (oledBlack) OledSurfaceHigh else DarkSurfaceHigh
+    val surfaceHighest = if (oledBlack) OledSurfaceHighest else DarkSurfaceHighest
+    val primaryContainer = lerp(surfaceHigh, accent, 0.20f)
 
     return darkColorScheme(
         primary = accent,
         onPrimary = accent.contrastingOnColor(),
         primaryContainer = primaryContainer,
-        onPrimaryContainer = StudioTextPrimary,
-        secondary = secondary,
-        onSecondary = secondary.contrastingOnColor(),
+        onPrimaryContainer = DarkTextPrimary,
+        secondary = lerp(accent, Color.White, 0.35f),
+        onSecondary = Color(0xFF111116),
         secondaryContainer = surfaceHigh,
-        onSecondaryContainer = StudioTextPrimary,
-        tertiary = StudioSage,
-        onTertiary = Color(0xFF06281E),
+        onSecondaryContainer = DarkTextPrimary,
+        tertiary = AccentEmerald,
+        onTertiary = Color(0xFF062012),
         background = bg,
-        onBackground = StudioTextPrimary,
+        onBackground = DarkTextPrimary,
         surface = surface,
-        onSurface = StudioTextPrimary,
+        onSurface = DarkTextPrimary,
         surfaceVariant = surfaceHigh,
-        onSurfaceVariant = StudioTextSecondary,
+        onSurfaceVariant = DarkTextSecondary,
         surfaceContainerLowest = bg,
         surfaceContainerLow = surface,
         surfaceContainer = surfaceHigh,
         surfaceContainerHigh = surfaceHighest,
         surfaceContainerHighest = lerp(surfaceHighest, Color.White, 0.06f),
-        surfaceTint = accent,
-        outline = StudioObsidianOutline,
-        outlineVariant = StudioObsidianOutlineSubtle,
-        error = StudioCrimson,
+        surfaceTint = Color.Transparent,
+        outline = DarkOutline,
+        outlineVariant = DarkOutlineSubtle,
+        error = Color(0xFFEF4444),
         onError = Color.White
     )
 }
 
-private fun buildLightStudioScheme(accent: Color): ColorScheme {
-    val deeperAccent = lerp(accent, Color(0xFF1A1A20), 0.14f)
-    val primaryContainer = lerp(StudioLightSurface, accent, 0.16f)
-    val secondary = lerp(deeperAccent, Color(0xFF8C6239), 0.35f)
+private fun buildLightScheme(accent: Color): ColorScheme {
+    val resolvedAccent = if (accent.relativeLuminanceFast() > 0.72f) Color(0xFF18181B) else accent
+    val primaryContainer = lerp(LightSurface, resolvedAccent, 0.14f)
 
     return lightColorScheme(
-        primary = deeperAccent,
-        onPrimary = deeperAccent.contrastingOnColor(),
+        primary = resolvedAccent,
+        onPrimary = resolvedAccent.contrastingOnColor(),
         primaryContainer = primaryContainer,
-        onPrimaryContainer = StudioLightTextPrimary,
-        secondary = secondary,
+        onPrimaryContainer = LightTextPrimary,
+        secondary = lerp(resolvedAccent, Color(0xFF18181B), 0.25f),
         onSecondary = Color.White,
-        secondaryContainer = StudioLightSurfaceHigh,
-        onSecondaryContainer = StudioLightTextPrimary,
-        tertiary = Color(0xFF059669),
+        secondaryContainer = LightSurfaceHigh,
+        onSecondaryContainer = LightTextPrimary,
+        tertiary = Color(0xFF15803D),
         onTertiary = Color.White,
-        background = StudioLightBg,
-        onBackground = StudioLightTextPrimary,
-        surface = StudioLightSurface,
-        onSurface = StudioLightTextPrimary,
-        surfaceVariant = StudioLightSurfaceHigh,
-        onSurfaceVariant = StudioLightTextSecondary,
-        surfaceContainerLowest = StudioLightSurface,
-        surfaceContainerLow = StudioLightBg,
-        surfaceContainer = StudioLightSurfaceHigh,
-        surfaceContainerHigh = StudioLightSurfaceHighest,
-        surfaceContainerHighest = lerp(StudioLightSurfaceHighest, Color.Black, 0.05f),
-        surfaceTint = deeperAccent,
-        outline = StudioLightOutline,
-        outlineVariant = StudioLightSurfaceHighest,
+        background = LightBg,
+        onBackground = LightTextPrimary,
+        surface = LightSurface,
+        onSurface = LightTextPrimary,
+        surfaceVariant = LightSurfaceHigh,
+        onSurfaceVariant = LightTextSecondary,
+        surfaceContainerLowest = LightSurface,
+        surfaceContainerLow = LightBg,
+        surfaceContainer = LightSurfaceHigh,
+        surfaceContainerHigh = LightSurfaceHighest,
+        surfaceContainerHighest = lerp(LightSurfaceHighest, Color.Black, 0.05f),
+        surfaceTint = Color.Transparent,
+        outline = LightOutline,
+        outlineVariant = LightOutlineSubtle,
         error = Color(0xFFDC2626),
         onError = Color.White
     )
@@ -105,7 +104,7 @@ private fun buildLightStudioScheme(accent: Color): ColorScheme {
 @Composable
 fun VragTheme(
     themeMode: ThemeMode = ThemeMode.DARK_STUDIO,
-    accentColor: Color = StudioCoral,
+    accentColor: Color = AccentCrimson,
     content: @Composable () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -117,16 +116,18 @@ fun VragTheme(
         else -> false
     }
 
-    val colorScheme = when (themeMode) {
-        ThemeMode.DARK_STUDIO -> buildDarkStudioScheme(accentColor, oledBlack = false)
-        ThemeMode.OLED_BLACK -> buildDarkStudioScheme(accentColor, oledBlack = true)
-        ThemeMode.LIGHT_STUDIO -> buildLightStudioScheme(accentColor)
-        ThemeMode.SYSTEM_DYNAMIC -> {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                if (systemDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-            } else {
-                if (systemDark) buildDarkStudioScheme(accentColor, oledBlack = false)
-                else buildLightStudioScheme(accentColor)
+    val colorScheme = remember(themeMode, accentColor, systemDark) {
+        when (themeMode) {
+            ThemeMode.DARK_STUDIO -> buildDarkScheme(accentColor, oledBlack = false)
+            ThemeMode.OLED_BLACK -> buildDarkScheme(accentColor, oledBlack = true)
+            ThemeMode.LIGHT_STUDIO -> buildLightScheme(accentColor)
+            ThemeMode.SYSTEM_DYNAMIC -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    if (systemDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+                } else {
+                    if (systemDark) buildDarkScheme(accentColor, oledBlack = false)
+                    else buildLightScheme(accentColor)
+                }
             }
         }
     }
@@ -159,7 +160,7 @@ fun VragTheme(
 @Composable
 fun MyApplicationTheme(
     themeMode: ThemeMode = ThemeMode.DARK_STUDIO,
-    accentColor: Color = StudioCoral,
+    accentColor: Color = AccentCrimson,
     content: @Composable () -> Unit
 ) {
     VragTheme(themeMode = themeMode, accentColor = accentColor, content = content)

@@ -9,8 +9,8 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 /**
- * Generates lightweight, warm, genuinely musical offline PCM WAV studio sessions
- * in app cache when the device has no local audio files. Runs strictly offline with zero network usage.
+ * Generates 3 lightweight offline sample tracks in app cache ONLY if the device
+ * has zero local audio files so playback can always be verified immediately.
  */
 object OfflineDemoAudioGenerator {
 
@@ -34,98 +34,62 @@ object OfflineDemoAudioGenerator {
             fileName = "amber_horizon.wav",
             title = "Amber Horizon",
             artist = "Kora & Loom",
-            album = "Warm Tape Sessions",
+            album = "Evening Sketches",
             genre = "Ambient",
             year = 2025,
             trackNumber = 1,
             chordsHz = listOf(
-                doubleArrayOf(220.0, 261.63, 329.63, 392.00), // Am7
-                doubleArrayOf(174.61, 220.0, 261.63, 329.63), // Fmaj7
-                doubleArrayOf(196.00, 246.94, 293.66, 392.00), // G6
-                doubleArrayOf(164.81, 196.00, 246.94, 329.63)  // Em7
+                doubleArrayOf(220.0, 261.63, 329.63, 392.00),
+                doubleArrayOf(174.61, 220.0, 261.63, 329.63),
+                doubleArrayOf(196.00, 246.94, 293.66, 392.00),
+                doubleArrayOf(164.81, 196.00, 246.94, 329.63)
             ),
             arpPattern = intArrayOf(0, 1, 2, 3, 2, 1),
-            tempoBpm = 76.0
+            tempoBpm = 78.0
         ),
         DemoSpec(
             id = 90002L,
             fileName = "midnight_velvet.wav",
             title = "Midnight Velvet",
-            artist = "Nocturne Ensemble",
-            album = "After Hours Analog",
+            artist = "Nocturne",
+            album = "After Hours",
             genre = "Lo-Fi",
             year = 2025,
             trackNumber = 2,
             chordsHz = listOf(
-                doubleArrayOf(146.83, 220.00, 261.63, 329.63), // Dm9
-                doubleArrayOf(196.00, 246.94, 329.63, 349.23), // G13
-                doubleArrayOf(130.81, 196.00, 246.94, 329.63), // Cmaj7
-                doubleArrayOf(110.00, 196.00, 261.63, 329.63)  // Am7
+                doubleArrayOf(146.83, 220.00, 261.63, 329.63),
+                doubleArrayOf(196.00, 246.94, 329.63, 349.23),
+                doubleArrayOf(130.81, 196.00, 246.94, 329.63),
+                doubleArrayOf(110.00, 196.00, 261.63, 329.63)
             ),
             arpPattern = intArrayOf(0, 2, 1, 3, 1, 2),
-            tempoBpm = 84.0
+            tempoBpm = 86.0
         ),
         DemoSpec(
             id = 90003L,
-            fileName = "solstice_pulse.wav",
-            title = "Solstice Pulse",
-            artist = "Solis & Vane",
-            album = "Prismatics",
-            genre = "Electronic",
-            year = 2026,
-            trackNumber = 3,
-            chordsHz = listOf(
-                doubleArrayOf(164.81, 246.94, 329.63, 392.00), // Em7
-                doubleArrayOf(130.81, 196.00, 261.63, 329.63), // Cmaj
-                doubleArrayOf(196.00, 293.66, 392.00, 493.88), // Gmaj
-                doubleArrayOf(146.83, 220.00, 293.66, 369.99)  // Dmaj
-            ),
-            arpPattern = intArrayOf(0, 1, 3, 2, 3, 1),
-            tempoBpm = 104.0
-        ),
-        DemoSpec(
-            id = 90004L,
             fileName = "glass_rain.wav",
             title = "Glass Rain",
             artist = "Maren Solberg",
             album = "Quiet Rooms",
             genre = "Acoustic",
             year = 2024,
-            trackNumber = 4,
+            trackNumber = 3,
             chordsHz = listOf(
-                doubleArrayOf(174.61, 220.00, 261.63, 349.23), // F
-                doubleArrayOf(130.81, 164.81, 196.00, 261.63), // C
-                doubleArrayOf(146.83, 174.61, 220.00, 293.66), // Dm
-                doubleArrayOf(116.54, 174.61, 233.08, 293.66)  // Bb
+                doubleArrayOf(174.61, 220.00, 261.63, 349.23),
+                doubleArrayOf(130.81, 164.81, 196.00, 261.63),
+                doubleArrayOf(146.83, 174.61, 220.00, 293.66),
+                doubleArrayOf(116.54, 174.61, 233.08, 293.66)
             ),
             arpPattern = intArrayOf(0, 3, 2, 1, 2, 3),
-            tempoBpm = 72.0
-        ),
-        DemoSpec(
-            id = 90005L,
-            fileName = "velodrome_drift.wav",
-            title = "Velodrome Drift",
-            artist = "Nocturne Ensemble",
-            album = "After Hours Analog",
-            genre = "Synthwave",
-            year = 2026,
-            trackNumber = 5,
-            chordsHz = listOf(
-                doubleArrayOf(110.00, 164.81, 220.00, 261.63), // Am
-                doubleArrayOf(130.81, 196.00, 261.63, 329.63), // C
-                doubleArrayOf(146.83, 220.00, 293.66, 349.23), // Dm
-                doubleArrayOf(164.81, 246.94, 329.63, 392.00)  // Em
-            ),
-            arpPattern = intArrayOf(0, 1, 2, 3, 1, 2),
-            tempoBpm = 96.0
+            tempoBpm = 74.0
         )
     )
 
-    private const val SAMPLE_RATE = 22050
-    private const val DURATION_SECONDS = 24
+    internal const val SAMPLE_RATE = 16000
+    internal const val DURATION_SECONDS = 12
 
     fun ensureDemoSongs(context: Context): List<Song> {
-        val demoDir = File(context.cacheDir, "vrag_studio_tracks")
+        val demoDir = File(context.cacheDir, "vrag_samples")
         if (!demoDir.exists()) demoDir.mkdirs()
 
         val nowSec = System.currentTimeMillis() / 1000L
@@ -165,7 +129,7 @@ object OfflineDemoAudioGenerator {
         val stepDurationSec = 60.0 / (spec.tempoBpm * 2.0)
         val stepSamples = (stepDurationSec * SAMPLE_RATE).toInt().coerceAtLeast(1)
 
-        BufferedOutputStream(FileOutputStream(file), 32768).use { out ->
+        BufferedOutputStream(FileOutputStream(file), 16384).use { out ->
             out.write(header)
             val buffer = ByteArray(4096)
             var bufIdx = 0
@@ -176,24 +140,18 @@ object OfflineDemoAudioGenerator {
                 val chord = spec.chordsHz[chordIdx]
                 val posInChord = (i % chordDurationSamples).toDouble() / chordDurationSamples
 
-                // Smooth pad crossfade envelope inside each chord bar
                 val chordEnv = when {
                     posInChord < 0.08 -> posInChord / 0.08
                     posInChord > 0.92 -> (1.0 - posInChord) / 0.08
                     else -> 1.0
                 }
 
-                // Warm lush harmonic pad
                 var pad = 0.0
                 for (n in chord.indices) {
-                    val freq = chord[n]
-                    pad += sin(2.0 * PI * freq * t) * 0.14
-                    pad += sin(2.0 * PI * (freq * 2.0) * t) * 0.03
+                    pad += sin(2.0 * PI * chord[n] * t) * 0.15
                 }
-                // Sub bass root note
-                val bass = sin(2.0 * PI * (chord[0] * 0.5) * t) * 0.20
+                val bass = sin(2.0 * PI * (chord[0] * 0.5) * t) * 0.22
 
-                // Gentle plucked bell/rhodes arpeggio note
                 val stepIndex = (i / stepSamples) % spec.arpPattern.size
                 val noteIdx = spec.arpPattern[stepIndex] % chord.size
                 val stepProgress = (i % stepSamples).toDouble() / stepSamples
@@ -203,12 +161,11 @@ object OfflineDemoAudioGenerator {
                     kotlin.math.exp(-4.5 * (stepProgress - 0.03))
                 }
                 val arpFreq = chord[noteIdx] * 2.0
-                val pluck = (sin(2.0 * PI * arpFreq * t) + 0.25 * sin(2.0 * PI * arpFreq * 2.0 * t)) * 0.16 * pluckEnv
+                val pluck = sin(2.0 * PI * arpFreq * t) * 0.18 * pluckEnv
 
-                // Global fade-in / fade-out (1.0s) for seamless loops
                 val globalEnv = when {
-                    i < SAMPLE_RATE -> i.toDouble() / SAMPLE_RATE
-                    i > totalSamples - SAMPLE_RATE -> (totalSamples - i).toDouble() / SAMPLE_RATE
+                    i < SAMPLE_RATE / 2 -> i.toDouble() / (SAMPLE_RATE / 2)
+                    i > totalSamples - SAMPLE_RATE / 2 -> (totalSamples - i).toDouble() / (SAMPLE_RATE / 2)
                     else -> 1.0
                 }
 
@@ -243,8 +200,8 @@ object OfflineDemoAudioGenerator {
             ((totalSize shr 16) and 0xFF).toByte(), ((totalSize shr 24) and 0xFF).toByte(),
             'W'.code.toByte(), 'A'.code.toByte(), 'V'.code.toByte(), 'E'.code.toByte(),
             'f'.code.toByte(), 'm'.code.toByte(), 't'.code.toByte(), ' '.code.toByte(),
-            16, 0, 0, 0, // PCM chunk size
-            1, 0,        // AudioFormat = 1 (PCM)
+            16, 0, 0, 0,
+            1, 0,
             channels.toByte(), 0,
             (sampleRate and 0xFF).toByte(), ((sampleRate shr 8) and 0xFF).toByte(),
             ((sampleRate shr 16) and 0xFF).toByte(), ((sampleRate shr 24) and 0xFF).toByte(),

@@ -9,11 +9,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -29,7 +28,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -66,7 +64,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -78,11 +75,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.navigation.NavHostController
@@ -126,7 +121,6 @@ fun MainScreen(
     val context = LocalContext.current
     val themeMode by viewModel.themeMode.collectAsState()
     val accentColor by viewModel.accentColor.collectAsState()
-    val interfaceScale by viewModel.interfaceScale.collectAsState()
     val songs by viewModel.songs.collectAsState()
     val isLoadingLibrary by viewModel.isLoadingLibrary.collectAsState()
     val isPlaying by viewModel.isPlaying.collectAsState()
@@ -136,14 +130,12 @@ fun MainScreen(
 
     val snackbarHostState = remember { SnackbarHostState() }
 
-    // Audio & Notification permissions launcher (non-blocking: built-in tracks & SAF always work!)
     val permissionsLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { _ ->
         viewModel.loadMedia(includeBuiltInDemoIfEmpty = true)
     }
 
-    // Zero-permission SAF Audio File Picker
     val importAudioLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
@@ -176,7 +168,6 @@ fun MainScreen(
         if (neededPermissions.isNotEmpty()) {
             permissionsLauncher.launch(neededPermissions.toTypedArray())
         }
-        // Always load immediately so user is NEVER stuck on a dead-end permission screen
         viewModel.loadMedia(includeBuiltInDemoIfEmpty = true)
     }
 
@@ -184,14 +175,6 @@ fun MainScreen(
         statusMessage?.let { msg ->
             snackbarHostState.showSnackbar(msg)
             viewModel.consumeStatusMessage()
-        }
-    }
-
-    val baseDensity = LocalDensity.current
-    val scaledDensity = remember(baseDensity, interfaceScale) {
-        object : Density by baseDensity {
-            override val density: Float get() = baseDensity.density * interfaceScale
-            override val fontScale: Float get() = baseDensity.fontScale * interfaceScale
         }
     }
 
@@ -208,430 +191,403 @@ fun MainScreen(
             return@VragTheme
         }
 
-        CompositionLocalProvider(LocalDensity provides scaledDensity) {
-            val navController = rememberNavController()
-            val navBackStackEntry by navController.currentBackStackEntryAsState()
-            val currentRoute = navBackStackEntry?.destination?.route
-            val isPlayerScreen = currentRoute == Screen.Player.route
+        val navController = rememberNavController()
+        val navBackStackEntry by navController.currentBackStackEntryAsState()
+        val currentRoute = navBackStackEntry?.destination?.route
+        val isPlayerScreen = currentRoute == Screen.Player.route
 
-            val songToAddToPlaylist by viewModel.songToAddToPlaylist.collectAsState()
-            val songInfoTarget by viewModel.songInfoTarget.collectAsState()
-            val playlists by viewModel.playlists.collectAsState()
+        val songToAddToPlaylist by viewModel.songToAddToPlaylist.collectAsState()
+        val songInfoTarget by viewModel.songInfoTarget.collectAsState()
+        val playlists by viewModel.playlists.collectAsState()
 
-            val topNavItems = remember {
-                listOf(
-                    TopNavItem(Screen.Home.route, "Home", Icons.Filled.Home, Icons.Outlined.Home),
-                    TopNavItem(Screen.Search.route, "Search", Icons.Filled.Search, Icons.Outlined.Search),
-                    TopNavItem(Screen.Library.route, "Library", Icons.Filled.LibraryMusic, Icons.Outlined.LibraryMusic),
-                    TopNavItem(Screen.Profile.route, "Insights", Icons.Filled.BarChart, Icons.Outlined.BarChart)
-                )
-            }
+        val topNavItems = remember {
+            listOf(
+                TopNavItem(Screen.Home.route, "Home", Icons.Filled.Home, Icons.Outlined.Home),
+                TopNavItem(Screen.Search.route, "Search", Icons.Filled.Search, Icons.Outlined.Search),
+                TopNavItem(Screen.Library.route, "Library", Icons.Filled.LibraryMusic, Icons.Outlined.LibraryMusic),
+                TopNavItem(Screen.Profile.route, "Stats", Icons.Filled.BarChart, Icons.Outlined.BarChart)
+            )
+        }
 
-            BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-                val useNavRail = maxWidth >= 600.dp && !isPlayerScreen
+        BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+            val useNavRail = maxWidth >= 600.dp && !isPlayerScreen
 
-                Row(modifier = Modifier.fillMaxSize()) {
-                    if (useNavRail) {
-                        NavigationRail(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                        ) {
-                            Spacer(modifier = Modifier.height(16.dp))
-                            topNavItems.forEach { item ->
-                                val selected = currentRoute == item.route
-                                NavigationRailItem(
-                                    selected = selected,
-                                    onClick = { navigateToTopTab(navController, item.route) },
-                                    icon = {
-                                        Icon(
-                                            if (selected) item.selectedIcon else item.unselectedIcon,
-                                            contentDescription = item.label
-                                        )
-                                    },
-                                    label = { Text(item.label) }
-                                )
-                            }
+            Row(modifier = Modifier.fillMaxSize()) {
+                if (useNavRail) {
+                    NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
+                        Spacer(modifier = Modifier.height(16.dp))
+                        topNavItems.forEach { item ->
+                            val selected = currentRoute == item.route
+                            NavigationRailItem(
+                                selected = selected,
+                                onClick = { navigateToTopTab(navController, item.route) },
+                                icon = {
+                                    Icon(
+                                        if (selected) item.selectedIcon else item.unselectedIcon,
+                                        contentDescription = item.label
+                                    )
+                                },
+                                label = { Text(item.label) }
+                            )
                         }
                     }
+                }
 
-                    Scaffold(
-                        modifier = Modifier.weight(1f),
-                        containerColor = MaterialTheme.colorScheme.background,
-                        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-                        bottomBar = {
-                            if (!isPlayerScreen) {
-                                Column {
-                                    AnimatedVisibility(
-                                        visible = currentSong != null,
-                                        enter = slideInVertically(tween(240)) { it } + fadeIn(tween(200)),
-                                        exit = slideOutVertically(tween(200)) { it } + fadeOut(tween(180))
+                Scaffold(
+                    modifier = Modifier.weight(1f),
+                    containerColor = MaterialTheme.colorScheme.background,
+                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                    snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                    bottomBar = {
+                        if (!isPlayerScreen) {
+                            Column {
+                                AnimatedVisibility(
+                                    visible = currentSong != null,
+                                    enter = slideInVertically(tween(180)) { it } + fadeIn(tween(150)),
+                                    exit = slideOutVertically(tween(160)) { it } + fadeOut(tween(140))
+                                ) {
+                                    currentSong?.let { song ->
+                                        MiniPlayer(
+                                            song = song,
+                                            isPlaying = isPlaying,
+                                            showCovers = showCovers,
+                                            mediaControllerProvider = { viewModel.mediaController },
+                                            onPlayPauseToggle = { viewModel.togglePlayback() },
+                                            onNext = { viewModel.playNext() },
+                                            onPrevious = { viewModel.playPrevious() },
+                                            onPlayerClick = { navController.navigate(Screen.Player.route) }
+                                        )
+                                    }
+                                }
+
+                                if (!useNavRail) {
+                                    NavigationBar(
+                                        containerColor = MaterialTheme.colorScheme.surface,
+                                        tonalElevation = 0.dp,
+                                        windowInsets = WindowInsets.navigationBars
                                     ) {
-                                        currentSong?.let { song ->
-                                            MiniPlayer(
-                                                song = song,
-                                                isPlaying = isPlaying,
-                                                showCovers = showCovers,
-                                                mediaControllerProvider = { viewModel.mediaController },
-                                                onPlayPauseToggle = { viewModel.togglePlayback() },
-                                                onNext = { viewModel.playNext() },
-                                                onPrevious = { viewModel.playPrevious() },
-                                                onPlayerClick = { navController.navigate(Screen.Player.route) }
+                                        topNavItems.forEach { item ->
+                                            val selected = currentRoute == item.route
+                                            NavigationBarItem(
+                                                selected = selected,
+                                                onClick = { navigateToTopTab(navController, item.route) },
+                                                icon = {
+                                                    Icon(
+                                                        imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                                        contentDescription = item.label
+                                                    )
+                                                },
+                                                label = {
+                                                    Text(
+                                                        text = item.label,
+                                                        style = MaterialTheme.typography.labelMedium
+                                                    )
+                                                },
+                                                colors = NavigationBarItemDefaults.colors(
+                                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                                    indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                                ),
+                                                modifier = Modifier.testTag("nav_${item.route}")
                                             )
                                         }
                                     }
-
-                                    if (!useNavRail) {
-                                        NavigationBar(
-                                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                                            tonalElevation = 2.dp,
-                                            windowInsets = WindowInsets.navigationBars
-                                        ) {
-                                            topNavItems.forEach { item ->
-                                                val selected = currentRoute == item.route
-                                                NavigationBarItem(
-                                                    selected = selected,
-                                                    onClick = { navigateToTopTab(navController, item.route) },
-                                                    icon = {
-                                                        Icon(
-                                                            imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                                            contentDescription = item.label
-                                                        )
-                                                    },
-                                                    label = {
-                                                        Text(
-                                                            text = item.label,
-                                                            style = MaterialTheme.typography.labelMedium
-                                                        )
-                                                    },
-                                                    colors = NavigationBarItemDefaults.colors(
-                                                        selectedIconColor = MaterialTheme.colorScheme.primary,
-                                                        selectedTextColor = MaterialTheme.colorScheme.primary,
-                                                        indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                                                    ),
-                                                    modifier = Modifier.testTag("nav_${item.route}")
-                                                )
-                                            }
-                                        }
-                                    }
                                 }
                             }
                         }
-                    ) { innerPadding ->
-                        if (isLoadingLibrary && songs.isEmpty()) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(innerPadding),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                    }
+                ) { innerPadding ->
+                    if (isLoadingLibrary && songs.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(innerPadding),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                        }
+                    } else {
+                        NavHost(
+                            navController = navController,
+                            startDestination = Screen.Home.route,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(innerPadding),
+                            enterTransition = { fadeIn(tween(StudioMotion.FAST_MS)) },
+                            exitTransition = { fadeOut(tween(StudioMotion.FAST_MS)) }
+                        ) {
+                            composable(Screen.Home.route) {
+                                HomeContent(
+                                    songs = songs,
+                                    currentSong = currentSong,
+                                    isPlaying = isPlaying,
+                                    viewModel = viewModel,
+                                    onSongClick = { song, list, source ->
+                                        viewModel.playFromList(song, list, source)
+                                        navController.navigate(Screen.Player.route)
+                                    },
+                                    onNavigateToSettings = { navController.navigate(Screen.Settings.route) },
+                                    onNavigateToEqualizer = { navController.navigate(Screen.Equalizer.route) },
+                                    onNavigateToLibrary = { navigateToTopTab(navController, Screen.Library.route) },
+                                    onNavigateToPlayer = { navController.navigate(Screen.Player.route) },
+                                    onNavigateToLiked = { navController.navigate(Screen.Liked.route) }
+                                )
                             }
-                        } else {
-                            NavHost(
-                                navController = navController,
-                                startDestination = Screen.Home.route,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(innerPadding),
-                                enterTransition = { fadeIn(tween(StudioMotion.MICRO_MS)) },
-                                exitTransition = { fadeOut(tween(StudioMotion.MICRO_MS)) }
+
+                            composable(Screen.Search.route) {
+                                SearchContent(
+                                    songs = songs,
+                                    viewModel = viewModel,
+                                    onSongClick = { song, list, source ->
+                                        viewModel.playFromList(song, list, source)
+                                        navController.navigate(Screen.Player.route)
+                                    }
+                                )
+                            }
+
+                            composable(Screen.Library.route) {
+                                LibraryContent(
+                                    songs = songs,
+                                    title = "Library",
+                                    viewModel = viewModel,
+                                    onPlayFromList = { song, list, source, playlistId ->
+                                        viewModel.playFromList(song, list, source, playlistId)
+                                        navController.navigate(Screen.Player.route)
+                                    },
+                                    onImportAudio = launchAudioImport,
+                                    onNavigateToPlayer = { navController.navigate(Screen.Player.route) }
+                                )
+                            }
+
+                            composable(Screen.Liked.route) {
+                                val likedIds by viewModel.likedSongs.collectAsState()
+                                val favSongs = remember(songs, likedIds) { songs.filter { it.id in likedIds } }
+                                LibraryContent(
+                                    songs = favSongs,
+                                    title = "Favorites",
+                                    viewModel = viewModel,
+                                    isLikedSection = true,
+                                    onPlayFromList = { song, list, source, playlistId ->
+                                        viewModel.playFromList(song, list, source, playlistId)
+                                        navController.navigate(Screen.Player.route)
+                                    },
+                                    onImportAudio = launchAudioImport,
+                                    onNavigateToPlayer = { navController.navigate(Screen.Player.route) }
+                                )
+                            }
+
+                            composable(Screen.Profile.route) {
+                                StatsContent(songs = songs, viewModel = viewModel)
+                            }
+
+                            composable(Screen.Settings.route) {
+                                SettingsContent(
+                                    viewModel = viewModel,
+                                    onBack = { navController.popBackStack() },
+                                    onNavigateToEqualizer = { navController.navigate(Screen.Equalizer.route) },
+                                    onNavigateToSleepTimer = { navController.navigate(Screen.SleepTimer.route) },
+                                    onImportAudio = launchAudioImport
+                                )
+                            }
+
+                            composable(Screen.Equalizer.route) {
+                                EqualizerContent(
+                                    viewModel = viewModel,
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+
+                            composable(Screen.SleepTimer.route) {
+                                SleepTimerContent(
+                                    viewModel = viewModel,
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+
+                            composable(
+                                route = Screen.Player.route,
+                                enterTransition = { slideInVertically(tween(StudioMotion.STANDARD_MS)) { it / 2 } + fadeIn(tween(StudioMotion.STANDARD_MS)) },
+                                exitTransition = { slideOutVertically(tween(StudioMotion.FAST_MS)) { it / 2 } + fadeOut(tween(StudioMotion.FAST_MS)) }
                             ) {
-                                composable(Screen.Home.route) {
-                                    HomeContent(
-                                        songs = songs,
-                                        currentSong = currentSong,
-                                        isPlaying = isPlaying,
-                                        viewModel = viewModel,
-                                        onSongClick = { song, list, source ->
-                                            viewModel.playFromList(song, list, source)
-                                            navController.navigate(Screen.Player.route)
-                                        },
-                                        onNavigateToSettings = { navController.navigate(Screen.Settings.route) },
-                                        onNavigateToEqualizer = { navController.navigate(Screen.Equalizer.route) },
-                                        onNavigateToLibrary = { navigateToTopTab(navController, Screen.Library.route) },
-                                        onNavigateToPlayer = { navController.navigate(Screen.Player.route) },
-                                        onNavigateToLiked = { navController.navigate(Screen.Liked.route) },
-                                        onNavigateToProfile = { navigateToTopTab(navController, Screen.Profile.route) }
-                                    )
-                                }
+                                val likedSongs by viewModel.likedSongs.collectAsState()
+                                val repeatMode by viewModel.repeatMode.collectAsState()
+                                val shuffleModeEnabled by viewModel.shuffleModeEnabled.collectAsState()
+                                val playbackSpeed by viewModel.playbackSpeed.collectAsState()
+                                val queueSource by viewModel.activeQueueSource.collectAsState()
+                                val sleepRemaining by viewModel.sleepTimerRemainingMs.collectAsState()
+                                val sleepAfterTrack by viewModel.sleepAfterCurrentTrack.collectAsState()
 
-                                composable(Screen.Search.route) {
-                                    SearchContent(
-                                        songs = songs,
-                                        viewModel = viewModel,
-                                        onSongClick = { song, list, source ->
-                                            viewModel.playFromList(song, list, source)
-                                            navController.navigate(Screen.Player.route)
-                                        }
-                                    )
-                                }
+                                PlayerContent(
+                                    song = currentSong,
+                                    isPlaying = isPlaying,
+                                    queueSource = queueSource,
+                                    isLiked = currentSong?.let { it.id in likedSongs } == true,
+                                    repeatMode = repeatMode,
+                                    shuffleModeEnabled = shuffleModeEnabled,
+                                    playbackSpeed = playbackSpeed,
+                                    showCovers = showCovers,
+                                    sleepTimerRemainingMs = sleepRemaining,
+                                    sleepAfterCurrentTrack = sleepAfterTrack,
+                                    mediaControllerProvider = { viewModel.mediaController },
+                                    onPlayPauseToggle = { viewModel.togglePlayback() },
+                                    onNext = { viewModel.playNext() },
+                                    onPrevious = { viewModel.playPrevious() },
+                                    onSeek = { viewModel.seekTo(it) },
+                                    onLikeToggle = { currentSong?.let { viewModel.toggleLike(it.id) } },
+                                    onRepeatToggle = { viewModel.toggleRepeatMode() },
+                                    onShuffleToggle = { viewModel.toggleShuffleMode() },
+                                    onSpeedChange = { viewModel.setPlaybackSpeed(it) },
+                                    onAddToPlaylist = { currentSong?.let { viewModel.requestAddToPlaylist(it) } },
+                                    onShowTrackInfo = { currentSong?.let { viewModel.showSongInfo(it) } },
+                                    onNavigateToQueue = { navController.navigate(Screen.Queue.route) },
+                                    onNavigateToEqualizer = { navController.navigate(Screen.Equalizer.route) },
+                                    onNavigateToSleepTimer = { navController.navigate(Screen.SleepTimer.route) },
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
 
-                                composable(Screen.Library.route) {
-                                    LibraryContent(
-                                        songs = songs,
-                                        title = "Library",
-                                        viewModel = viewModel,
-                                        onPlayFromList = { song, list, source, playlistId ->
-                                            viewModel.playFromList(song, list, source, playlistId)
-                                            navController.navigate(Screen.Player.route)
-                                        },
-                                        onImportAudio = launchAudioImport,
-                                        onNavigateToPlayer = { navController.navigate(Screen.Player.route) }
-                                    )
-                                }
-
-                                composable(
-                                    route = Screen.Liked.route,
-                                    enterTransition = { slideInHorizontally(tween(StudioMotion.STANDARD_MS)) { it / 3 } + fadeIn(tween(StudioMotion.STANDARD_MS)) },
-                                    exitTransition = { slideOutHorizontally(tween(StudioMotion.MICRO_MS)) { it / 3 } + fadeOut(tween(StudioMotion.MICRO_MS)) }
-                                ) {
-                                    val likedIds by viewModel.likedSongs.collectAsState()
-                                    val favSongs = remember(songs, likedIds) { songs.filter { it.id in likedIds } }
-                                    LibraryContent(
-                                        songs = favSongs,
-                                        title = "Liked Songs",
-                                        viewModel = viewModel,
-                                        isLikedSection = true,
-                                        onPlayFromList = { song, list, source, playlistId ->
-                                            viewModel.playFromList(song, list, source, playlistId)
-                                            navController.navigate(Screen.Player.route)
-                                        },
-                                        onImportAudio = launchAudioImport,
-                                        onNavigateToPlayer = { navController.navigate(Screen.Player.route) }
-                                    )
-                                }
-
-                                composable(Screen.Profile.route) {
-                                    StatsContent(songs = songs, viewModel = viewModel)
-                                }
-
-                                composable(
-                                    route = Screen.Settings.route,
-                                    enterTransition = { slideInHorizontally(tween(StudioMotion.STANDARD_MS)) { it / 3 } + fadeIn(tween(StudioMotion.STANDARD_MS)) },
-                                    exitTransition = { slideOutHorizontally(tween(StudioMotion.MICRO_MS)) { it / 3 } + fadeOut(tween(StudioMotion.MICRO_MS)) }
-                                ) {
-                                    SettingsContent(
-                                        viewModel = viewModel,
-                                        onBack = { navController.popBackStack() },
-                                        onNavigateToEqualizer = { navController.navigate(Screen.Equalizer.route) },
-                                        onNavigateToSleepTimer = { navController.navigate(Screen.SleepTimer.route) },
-                                        onImportAudio = launchAudioImport
-                                    )
-                                }
-
-                                composable(
-                                    route = Screen.Equalizer.route,
-                                    enterTransition = { slideInHorizontally(tween(StudioMotion.STANDARD_MS)) { it / 3 } + fadeIn(tween(StudioMotion.STANDARD_MS)) },
-                                    exitTransition = { slideOutHorizontally(tween(StudioMotion.MICRO_MS)) { it / 3 } + fadeOut(tween(StudioMotion.MICRO_MS)) }
-                                ) {
-                                    EqualizerContent(
-                                        viewModel = viewModel,
-                                        onBack = { navController.popBackStack() }
-                                    )
-                                }
-
-                                composable(
-                                    route = Screen.SleepTimer.route,
-                                    enterTransition = { slideInHorizontally(tween(StudioMotion.STANDARD_MS)) { it / 3 } + fadeIn(tween(StudioMotion.STANDARD_MS)) },
-                                    exitTransition = { slideOutHorizontally(tween(StudioMotion.MICRO_MS)) { it / 3 } + fadeOut(tween(StudioMotion.MICRO_MS)) }
-                                ) {
-                                    SleepTimerContent(
-                                        viewModel = viewModel,
-                                        onBack = { navController.popBackStack() }
-                                    )
-                                }
-
-                                composable(
-                                    route = Screen.Player.route,
-                                    enterTransition = { slideInVertically(tween(StudioMotion.STANDARD_MS)) { it } + fadeIn(tween(StudioMotion.STANDARD_MS)) },
-                                    exitTransition = { slideOutVertically(tween(StudioMotion.STANDARD_MS)) { it } + fadeOut(tween(StudioMotion.MICRO_MS)) }
-                                ) {
-                                    val likedSongs by viewModel.likedSongs.collectAsState()
-                                    val repeatMode by viewModel.repeatMode.collectAsState()
-                                    val shuffleModeEnabled by viewModel.shuffleModeEnabled.collectAsState()
-                                    val playbackSpeed by viewModel.playbackSpeed.collectAsState()
-                                    val visualizerEnabled by viewModel.visualizerEnabled.collectAsState()
-                                    val queueSource by viewModel.activeQueueSource.collectAsState()
-                                    val sleepRemaining by viewModel.sleepTimerRemainingMs.collectAsState()
-                                    val sleepAfterTrack by viewModel.sleepAfterCurrentTrack.collectAsState()
-
-                                    PlayerContent(
-                                        song = currentSong,
-                                        isPlaying = isPlaying,
-                                        queueSource = queueSource,
-                                        isLiked = currentSong?.let { it.id in likedSongs } == true,
-                                        repeatMode = repeatMode,
-                                        shuffleModeEnabled = shuffleModeEnabled,
-                                        playbackSpeed = playbackSpeed,
-                                        showCovers = showCovers,
-                                        visualizerEnabled = visualizerEnabled,
-                                        sleepTimerRemainingMs = sleepRemaining,
-                                        sleepAfterCurrentTrack = sleepAfterTrack,
-                                        mediaControllerProvider = { viewModel.mediaController },
-                                        onPlayPauseToggle = { viewModel.togglePlayback() },
-                                        onNext = { viewModel.playNext() },
-                                        onPrevious = { viewModel.playPrevious() },
-                                        onSeek = { viewModel.seekTo(it) },
-                                        onLikeToggle = { currentSong?.let { viewModel.toggleLike(it.id) } },
-                                        onRepeatToggle = { viewModel.toggleRepeatMode() },
-                                        onShuffleToggle = { viewModel.toggleShuffleMode() },
-                                        onSpeedChange = { viewModel.setPlaybackSpeed(it) },
-                                        onAddToPlaylist = { currentSong?.let { viewModel.requestAddToPlaylist(it) } },
-                                        onShowTrackInfo = { currentSong?.let { viewModel.showSongInfo(it) } },
-                                        onNavigateToQueue = { navController.navigate(Screen.Queue.route) },
-                                        onNavigateToEqualizer = { navController.navigate(Screen.Equalizer.route) },
-                                        onNavigateToSleepTimer = { navController.navigate(Screen.SleepTimer.route) },
-                                        onBack = { navController.popBackStack() }
-                                    )
-                                }
-
-                                composable(
-                                    route = Screen.Queue.route,
-                                    enterTransition = { slideInVertically(tween(StudioMotion.STANDARD_MS)) { it / 2 } + fadeIn(tween(StudioMotion.STANDARD_MS)) },
-                                    exitTransition = { slideOutVertically(tween(StudioMotion.MICRO_MS)) { it / 2 } + fadeOut(tween(StudioMotion.MICRO_MS)) }
-                                ) {
-                                    val queueSongs by viewModel.queue.collectAsState()
-                                    val queueSource by viewModel.activeQueueSource.collectAsState()
-                                    QueueContent(
-                                        songs = queueSongs,
-                                        currentSong = currentSong,
-                                        isPlaying = isPlaying,
-                                        queueSource = queueSource,
-                                        showCovers = showCovers,
-                                        onSongClick = { index, _ -> viewModel.playSongAtIndex(index) },
-                                        onMoveQueueItem = { from, to -> viewModel.moveQueueItem(from, to) },
-                                        onRemoveQueueItem = { idx -> viewModel.removeQueueItem(idx) },
-                                        onClearUpcoming = { viewModel.clearUpcomingQueue() },
-                                        onSaveAsPlaylist = { name -> viewModel.saveQueueAsPlaylist(name) },
-                                        onBack = { navController.popBackStack() }
-                                    )
-                                }
+                            composable(Screen.Queue.route) {
+                                val queueSongs by viewModel.queue.collectAsState()
+                                val queueSource by viewModel.activeQueueSource.collectAsState()
+                                QueueContent(
+                                    songs = queueSongs,
+                                    currentSong = currentSong,
+                                    isPlaying = isPlaying,
+                                    queueSource = queueSource,
+                                    showCovers = showCovers,
+                                    onSongClick = { index, _ -> viewModel.playSongAtIndex(index) },
+                                    onMoveQueueItem = { from, to -> viewModel.moveQueueItem(from, to) },
+                                    onRemoveQueueItem = { idx -> viewModel.removeQueueItem(idx) },
+                                    onClearUpcoming = { viewModel.clearUpcomingQueue() },
+                                    onSaveAsPlaylist = { name -> viewModel.saveQueueAsPlaylist(name) },
+                                    onBack = { navController.popBackStack() }
+                                )
                             }
                         }
                     }
                 }
             }
+        }
 
-            // Global Add-to-Playlist Dialog
-            songToAddToPlaylist?.let { targetSong ->
-                var showNewInput by remember { mutableStateOf(false) }
-                var newName by remember { mutableStateOf("") }
+        // Global Add-to-Playlist Dialog
+        songToAddToPlaylist?.let { targetSong ->
+            var showNewInput by remember { mutableStateOf(false) }
+            var newName by remember { mutableStateOf("") }
 
-                AlertDialog(
-                    onDismissRequest = { viewModel.requestAddToPlaylist(null) },
-                    title = { Text("Add to Playlist") },
-                    text = {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
+            AlertDialog(
+                onDismissRequest = { viewModel.requestAddToPlaylist(null) },
+                title = { Text("Add to Playlist") },
+                text = {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = targetSong.title,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+
+                        if (playlists.isEmpty() && !showNewInput) {
                             Text(
-                                text = targetSong.title,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                text = "Create a playlist below to add this song.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-
-                            if (playlists.isEmpty() && !showNewInput) {
-                                Text(
-                                    text = "No playlists yet. Create one below to add this track immediately.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            } else if (playlists.isNotEmpty()) {
-                                LazyColumn(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(max = 220.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    items(playlists, key = { it.id }) { playlist ->
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .bounceClick {
-                                                    viewModel.addSongToPlaylist(playlist.id, targetSong.id)
-                                                    viewModel.requestAddToPlaylist(null)
-                                                }
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(14.dp),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Text(
-                                                    text = playlist.name,
-                                                    style = MaterialTheme.typography.titleSmall,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                                Text(
-                                                    text = "${playlist.songIds.size}",
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
+                        } else if (playlists.isNotEmpty()) {
+                            LazyColumn(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 220.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                items(playlists, key = { it.id }) { playlist ->
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                viewModel.addSongToPlaylist(playlist.id, targetSong.id)
+                                                viewModel.requestAddToPlaylist(null)
                                             }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(14.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = playlist.name,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Text(
+                                                text = "${playlist.songIds.size}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
                                         }
                                     }
                                 }
                             }
+                        }
 
-                            if (showNewInput) {
-                                OutlinedTextField(
-                                    value = newName,
-                                    onValueChange = { newName = it },
-                                    label = { Text("New playlist name") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                        }
-                    },
-                    confirmButton = {
                         if (showNewInput) {
-                            Button(
-                                onClick = {
-                                    val created = viewModel.createPlaylist(newName, listOf(targetSong.id))
-                                    if (created != null) {
-                                        viewModel.requestAddToPlaylist(null)
-                                    }
-                                },
-                                enabled = newName.isNotBlank()
-                            ) {
-                                Text("Create & Add")
-                            }
-                        } else {
-                            Button(onClick = { showNewInput = true }) {
-                                Text("New Playlist")
-                            }
-                        }
-                    },
-                    dismissButton = {
-                        TextButton(
-                            onClick = {
-                                if (showNewInput) showNewInput = false
-                                else viewModel.requestAddToPlaylist(null)
-                            }
-                        ) {
-                            Text("Cancel")
+                            OutlinedTextField(
+                                value = newName,
+                                onValueChange = { newName = it },
+                                label = { Text("Playlist name") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
                     }
-                )
-            }
+                },
+                confirmButton = {
+                    if (showNewInput) {
+                        Button(
+                            onClick = {
+                                val created = viewModel.createPlaylist(newName, listOf(targetSong.id))
+                                if (created != null) {
+                                    viewModel.requestAddToPlaylist(null)
+                                }
+                            },
+                            enabled = newName.isNotBlank()
+                        ) {
+                            Text("Create & Add")
+                        }
+                    } else {
+                        Button(onClick = { showNewInput = true }) {
+                            Text("New Playlist")
+                        }
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            if (showNewInput) showNewInput = false
+                            else viewModel.requestAddToPlaylist(null)
+                        }
+                    ) {
+                        Text("Cancel")
+                    }
+                }
+            )
+        }
 
-            // Global Track Metadata Bottom Sheet
-            songInfoTarget?.let { infoSong ->
-                TrackInfoBottomSheet(
-                    song = infoSong,
-                    showCovers = showCovers,
-                    onDismiss = { viewModel.showSongInfo(null) },
-                    onShare = { shareTrackIntent(context, infoSong) }
-                )
-            }
+        // Global Song Info Sheet
+        songInfoTarget?.let { infoSong ->
+            TrackInfoBottomSheet(
+                song = infoSong,
+                showCovers = showCovers,
+                onDismiss = { viewModel.showSongInfo(null) },
+                onShare = { shareTrackIntent(context, infoSong) }
+            )
         }
     }
 }
@@ -667,11 +623,12 @@ private fun PipCompactPlayer(
             TrackArtwork(
                 song = song,
                 showCovers = showCovers,
-                sizePx = 160,
-                shape = RoundedCornerShape(12.dp),
+                sizePx = 112,
+                iconSize = 20.dp,
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                     .fillMaxHeight(0.85f)
-                    .size(56.dp)
+                    .size(52.dp)
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -682,7 +639,7 @@ private fun PipCompactPlayer(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = song?.artist ?: "Paused",
+                    text = song?.artist ?: "",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

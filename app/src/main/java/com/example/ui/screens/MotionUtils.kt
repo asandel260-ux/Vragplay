@@ -1,8 +1,5 @@
 package com.example.ui.screens
 
-import android.provider.Settings
-import androidx.compose.animation.core.Easing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -27,64 +24,35 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
 
 object StudioMotion {
-    const val MICRO_MS = 160
-    const val STANDARD_MS = 280
-    const val EMPHASIZED_MS = 380
-    val EmphasizedEasing: Easing = FastOutSlowInEasing
+    const val FAST_MS = 140
+    const val STANDARD_MS = 220
 }
 
 /**
- * Checks system "Remove animations" / Animator Duration Scale setting.
+ * Lightweight tactile scale press intended ONLY for primary hero controls (e.g. main Play button).
+ * Scrolling list rows use standard Modifier.clickable for zero per-item allocation overhead.
  */
 @Composable
-fun rememberReducedMotion(): Boolean {
-    val context = LocalContext.current
-    return remember(context) {
-        try {
-            Settings.Global.getFloat(
-                context.contentResolver,
-                Settings.Global.ANIMATOR_DURATION_SCALE,
-                1f
-            ) == 0f
-        } catch (_: Exception) {
-            false
-        }
-    }
-}
-
-/**
- * GPU-bound spring press micro-interaction with Material ripple and optional haptic feedback.
- */
-@Composable
-fun Modifier.bounceClick(
+fun Modifier.heroPressClick(
     enabled: Boolean = true,
-    withRipple: Boolean = true,
-    withHaptic: Boolean = false,
-    pressedScale: Float = 0.96f,
+    pressedScale: Float = 0.94f,
     onClick: () -> Unit
 ): Modifier {
-    val reducedMotion = rememberReducedMotion()
-    val haptic = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-
     val scale by animateFloatAsState(
-        targetValue = if (isPressed && enabled && !reducedMotion) pressedScale else 1.0f,
+        targetValue = if (isPressed && enabled) pressedScale else 1f,
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
+            dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMedium
         ),
-        label = "studio_press_scale"
+        label = "hero_press"
     )
-
     return this
         .graphicsLayer {
             scaleX = scale
@@ -92,89 +60,15 @@ fun Modifier.bounceClick(
         }
         .clickable(
             interactionSource = interactionSource,
-            indication = if (withRipple) ripple() else null,
+            indication = ripple(),
             enabled = enabled,
-            onClick = {
-                if (withHaptic) {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                }
-                onClick()
-            }
+            onClick = onClick
         )
 }
 
 /**
- * Zero-recomposition GPU Canvas visualizer.
- * Drives all bar heights from a single infinite float phase inside DrawScope (no Compose layout passes).
- */
-@Composable
-fun StudioWaveformCanvas(
-    isPlaying: Boolean,
-    enabled: Boolean = true,
-    barCount: Int = 24,
-    progressFraction: Float = 1f,
-    activeColor: Color = MaterialTheme.colorScheme.primary,
-    inactiveColor: Color = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
-    modifier: Modifier = Modifier
-) {
-    val reducedMotion = rememberReducedMotion()
-    val shouldAnimate = isPlaying && enabled && !reducedMotion
-
-    val phase = if (shouldAnimate) {
-        val transition = rememberInfiniteTransition(label = "wave_phase")
-        val value by transition.animateFloat(
-            initialValue = 0f,
-            targetValue = (2.0 * PI).toFloat(),
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 2400, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "phase_angle"
-        )
-        value
-    } else {
-        0f
-    }
-
-    val energy by animateFloatAsState(
-        targetValue = if (isPlaying && enabled) 1f else 0.18f,
-        animationSpec = tween(durationMillis = StudioMotion.STANDARD_MS),
-        label = "wave_energy"
-    )
-
-    Canvas(modifier = modifier) {
-        if (barCount <= 0 || size.width <= 0f || size.height <= 0f) return@Canvas
-        val totalSpacing = size.width * 0.38f
-        val gap = if (barCount > 1) totalSpacing / (barCount - 1) else 0f
-        val barWidth = ((size.width - totalSpacing) / barCount).coerceAtLeast(2f)
-        val corner = CornerRadius(barWidth / 2f, barWidth / 2f)
-
-        for (i in 0 until barCount) {
-            val norm = i.toFloat() / barCount.toFloat()
-            val w1 = sin(norm * 10.0f + phase * 2f)
-            val w2 = sin(norm * 18.0f - phase * 3f) * 0.5f
-            val w3 = sin((norm * 6.0f) + phase) * 0.35f
-            val envelope = 0.45f + 0.55f * sin(norm * PI.toFloat())
-            val rawLevel = (0.28f + abs(w1 + w2 + w3) * 0.38f) * envelope
-            val heightFrac = (0.14f + rawLevel * energy).coerceIn(0.12f, 1.0f)
-
-            val barH = size.height * heightFrac
-            val x = i * (barWidth + gap)
-            val y = (size.height - barH) / 2f
-
-            val color = if (norm <= progressFraction) activeColor else inactiveColor
-            drawRoundRect(
-                color = color,
-                topLeft = Offset(x, y),
-                size = Size(barWidth, barH),
-                cornerRadius = corner
-            )
-        }
-    }
-}
-
-/**
- * Compact 3-bar live indicator for currently active track rows.
+ * Minimal 3-bar active indicator for the currently playing track row.
+ * Zero-cost static bars when paused; single lightweight Canvas draw when playing.
  */
 @Composable
 fun ActiveTrackBars(
@@ -182,17 +76,16 @@ fun ActiveTrackBars(
     color: Color = MaterialTheme.colorScheme.primary,
     modifier: Modifier = Modifier
 ) {
-    val reducedMotion = rememberReducedMotion()
-    val phase = if (isPlaying && !reducedMotion) {
-        val transition = rememberInfiniteTransition(label = "eq_mini")
+    val phase = if (isPlaying) {
+        val transition = rememberInfiniteTransition(label = "bars")
         val value by transition.animateFloat(
             initialValue = 0f,
             targetValue = (2.0 * PI).toFloat(),
             animationSpec = infiniteRepeatable(
-                animation = tween(1100, easing = LinearEasing),
+                animation = tween(1200, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart
             ),
-            label = "eq_mini_phase"
+            label = "bars_phase"
         )
         value
     } else {
@@ -201,17 +94,17 @@ fun ActiveTrackBars(
 
     Canvas(modifier = modifier) {
         val barCount = 3
-        val gap = size.width * 0.18f
+        val gap = size.width * 0.2f
         val barW = (size.width - gap * (barCount - 1)) / barCount
         val corner = CornerRadius(barW / 2f, barW / 2f)
         for (i in 0 until barCount) {
-            val frac = if (isPlaying && !reducedMotion) {
-                (0.30f + 0.68f * abs(sin(phase + i * 1.15f))).coerceIn(0.2f, 1f)
+            val frac = if (isPlaying) {
+                (0.28f + 0.70f * abs(sin(phase + i * 1.1f))).coerceIn(0.22f, 1f)
             } else {
                 when (i) {
-                    0 -> 0.45f
+                    0 -> 0.42f
                     1 -> 0.80f
-                    else -> 0.55f
+                    else -> 0.56f
                 }
             }
             val h = size.height * frac

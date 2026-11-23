@@ -1,7 +1,7 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -18,7 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -28,6 +26,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,7 +43,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,7 +67,7 @@ fun SearchContent(
     val recentSearches by viewModel.recentSearches.collectAsState()
     val searchPlayedIds by viewModel.searchPlayedIds.collectAsState()
 
-    val scopes = remember { listOf("All", "Titles", "Artists", "Albums") }
+    val scopes = remember { listOf("All", "Songs", "Artists", "Albums") }
 
     val filteredSongs by remember(songs, query, filterScope) {
         derivedStateOf {
@@ -77,13 +75,12 @@ fun SearchContent(
             if (q.isEmpty()) emptyList()
             else songs.filter { song ->
                 when (filterScope) {
-                    "Titles" -> song.title.contains(q, ignoreCase = true)
+                    "Songs" -> song.title.contains(q, ignoreCase = true)
                     "Artists" -> song.artist.contains(q, ignoreCase = true)
                     "Albums" -> song.album.contains(q, ignoreCase = true)
                     else -> song.title.contains(q, ignoreCase = true) ||
                         song.artist.contains(q, ignoreCase = true) ||
-                        song.album.contains(q, ignoreCase = true) ||
-                        song.genre.contains(q, ignoreCase = true)
+                        song.album.contains(q, ignoreCase = true)
                 }
             }
         }
@@ -102,11 +99,10 @@ fun SearchContent(
             .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
     ) {
-        // Header + Search Bar
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
@@ -117,10 +113,8 @@ fun SearchContent(
             )
 
             Surface(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(14.dp),
                 color = MaterialTheme.colorScheme.surfaceContainer,
-                tonalElevation = 2.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -132,9 +126,9 @@ fun SearchContent(
                     Icon(
                         imageVector = Icons.Default.Search,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Spacer(modifier = Modifier.width(12.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
                     BasicTextField(
                         value = query,
                         onValueChange = { query = it },
@@ -149,9 +143,9 @@ fun SearchContent(
                         decorationBox = { inner ->
                             if (query.isEmpty()) {
                                 Text(
-                                    text = "Tracks, artists, albums, genres…",
+                                    text = "Songs, artists, albums",
                                     style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -168,7 +162,7 @@ fun SearchContent(
                         ) {
                             Icon(
                                 Icons.Default.Close,
-                                contentDescription = "Clear search",
+                                contentDescription = "Clear",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -187,6 +181,11 @@ fun SearchContent(
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.primary,
                                 selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = filterScope == scope,
+                                borderColor = MaterialTheme.colorScheme.outlineVariant
                             )
                         )
                     }
@@ -203,52 +202,38 @@ fun SearchContent(
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(64.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Default.SearchOff,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(30.dp)
-                        )
-                    }
-                    Text(
-                        text = "No matches for \"$query\"",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
+                    Icon(
+                        Icons.Default.SearchOff,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(34.dp)
                     )
                     Text(
-                        text = "Try searching another title, artist, or album.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = "No results for \"$query\"",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 }
             }
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                contentPadding = PaddingValues(bottom = 24.dp)
             ) {
                 if (query.isBlank()) {
                     if (recentSearches.isNotEmpty()) {
-                        item(key = "recent_searches_hdr") {
+                        item(key = "recent_hdr") {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp),
+                                    .padding(start = 20.dp, end = 8.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Recent Searches",
+                                    text = "Recent",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
@@ -262,10 +247,8 @@ fun SearchContent(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 8.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .bounceClick { query = term }
-                                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                                    .clickable { query = term }
+                                    .padding(start = 20.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -294,7 +277,7 @@ fun SearchContent(
                                 ) {
                                     Icon(
                                         Icons.Default.Close,
-                                        contentDescription = "Remove search term",
+                                        contentDescription = "Remove",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -304,12 +287,12 @@ fun SearchContent(
                     }
 
                     if (searchPlayedSongs.isNotEmpty()) {
-                        item(key = "search_played_hdr") {
+                        item(key = "found_hdr") {
                             Text(
-                                text = "Recently Found",
+                                text = "Recently Played",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(start = 12.dp, top = 12.dp, bottom = 4.dp)
+                                modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp)
                             )
                         }
                         items(
@@ -326,7 +309,7 @@ fun SearchContent(
                                 onClick = {
                                     viewModel.addRecentSearch(song.title)
                                     viewModel.registerSearchPlayedSong(song.id)
-                                    onSongClick(song, searchPlayedSongs, "Search History")
+                                    onSongClick(song, searchPlayedSongs, "Search")
                                 },
                                 onPlayNext = { viewModel.playNextInQueue(song) },
                                 onAddToQueue = { viewModel.addToQueue(song) },
@@ -334,49 +317,17 @@ fun SearchContent(
                                 onAddToPlaylist = { viewModel.requestAddToPlaylist(song) },
                                 onShowInfo = { viewModel.showSongInfo(song) }
                             )
-                        }
-                    }
-
-                    if (recentSearches.isEmpty() && searchPlayedSongs.isEmpty()) {
-                        item(key = "search_idle_hint") {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 32.dp, vertical = 56.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    Icons.Default.Search,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
-                                    modifier = Modifier.size(40.dp)
-                                )
-                                Text(
-                                    text = "Instant Offline Search",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "Filter your ${songs.size} local tracks by title, artist, album, or genre.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                            HorizontalDivider(
+                                modifier = Modifier.padding(start = 78.dp, end = 16.dp),
+                                thickness = 0.5.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant
+                            )
                         }
                     }
                 } else {
-                    item(key = "search_results_count") {
-                        Text(
-                            text = "${filteredSongs.size} ${if (filteredSongs.size == 1) "result" else "results"}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                        )
-                    }
                     items(
                         items = filteredSongs,
-                        key = { "result_${it.id}" },
+                        key = { "res_${it.id}" },
                         contentType = { "song_row" }
                     ) { song ->
                         StudioSongRow(
@@ -388,13 +339,18 @@ fun SearchContent(
                             onClick = {
                                 viewModel.addRecentSearch(query)
                                 viewModel.registerSearchPlayedSong(song.id)
-                                onSongClick(song, filteredSongs, "Search · $query")
+                                onSongClick(song, filteredSongs, "Search")
                             },
                             onPlayNext = { viewModel.playNextInQueue(song) },
                             onAddToQueue = { viewModel.addToQueue(song) },
                             onToggleLike = { viewModel.toggleLike(song.id) },
                             onAddToPlaylist = { viewModel.requestAddToPlaylist(song) },
                             onShowInfo = { viewModel.showSongInfo(song) }
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(start = 78.dp, end = 16.dp),
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant
                         )
                     }
                 }

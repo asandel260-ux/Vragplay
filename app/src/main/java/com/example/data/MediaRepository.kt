@@ -220,9 +220,9 @@ class MediaRepository(private val context: Context) {
                 }
             }
         } catch (_: SecurityException) {
-            // Permission not granted yet; gracefully continue to SAF / offline studio tracks
-        } catch (e: Exception) {
-            e.printStackTrace()
+            // Permission not granted yet; gracefully continue to SAF / offline tracks
+        } catch (_: Throwable) {
+            // Protect against OEM MediaStore quirks
         }
     }
 
@@ -269,8 +269,13 @@ class MediaRepository(private val context: Context) {
                         ?.takeIf { it.isNotBlank() }?.let { genre = it }
                     retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)
                         ?.takeIf { it.isNotBlank() }?.let { mime = it }
+                } catch (_: Throwable) {
+                    // Metadata extraction failed; continue with display name fallback
                 } finally {
-                    retriever.release()
+                    try {
+                        retriever.release()
+                    } catch (_: Throwable) {
+                    }
                 }
 
                 val stableId = 500_000_000L + (uriStr.hashCode().toLong() and 0x7FFFFFFFL)
@@ -294,7 +299,7 @@ class MediaRepository(private val context: Context) {
                         genre = genre
                     )
                 )
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
                 // Skip unreadable or revoked SAF URI
             }
         }

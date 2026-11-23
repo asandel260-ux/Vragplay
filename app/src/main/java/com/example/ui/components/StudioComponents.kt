@@ -2,9 +2,8 @@ package com.example.ui.components
 
 import android.content.Context
 import android.content.Intent
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +26,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QueuePlayNext
 import androidx.compose.material.icons.filled.Share
@@ -38,7 +38,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -49,77 +48,87 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
+import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
-import com.example.R
 import com.example.data.Song
 import com.example.data.formatFileSize
 import com.example.ui.screens.ActiveTrackBars
-import com.example.ui.screens.bounceClick
-import com.example.ui.theme.MonoLabelSmall
+import com.example.ui.theme.TabularCaption
+import com.example.ui.theme.artworkToneForKey
 import java.util.Locale
 
 /**
- * Memory-optimized album art loader using explicit Coil decode dimensions
- * and bespoke studio vinyl artwork fallback (no flat gray boxes).
+ * Ultra-fast, zero-bloat album art renderer.
+ * Uses pure GPU tonal gradient + crisp vector icon as fallback (ZERO large JPEG decoding in lists!),
+ * and exact pixel-sized Coil RGB_565 hardware bitmaps when real album art exists.
  */
 @Composable
 fun TrackArtwork(
     song: Song?,
     showCovers: Boolean,
-    sizePx: Int = 160,
-    shape: Shape = RoundedCornerShape(12.dp),
+    sizePx: Int = 128,
+    iconSize: Dp = 22.dp,
+    shape: Shape = RoundedCornerShape(10.dp),
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val artUri = if (showCovers) song?.albumArtUri else null
-    var loadFailed by remember(song?.id, artUri) { mutableStateOf(false) }
+    val fallbackKey = song?.album?.takeIf { it.isNotBlank() } ?: song?.title ?: "vrag"
+    val (topTone, bottomTone) = remember(fallbackKey) { artworkToneForKey(fallbackKey) }
 
     Box(
         modifier = modifier
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            .background(Brush.linearGradient(listOf(topTone, bottomTone))),
         contentAlignment = Alignment.Center
     ) {
-        if (artUri != null && !loadFailed) {
+        if (artUri != null) {
             val request = remember(artUri, sizePx) {
                 ImageRequest.Builder(context)
                     .data(artUri)
                     .size(sizePx)
-                    .crossfade(220)
+                    .crossfade(false)
                     .build()
             }
-            AsyncImage(
+            SubcomposeAsyncImage(
                 model = request,
-                contentDescription = song?.title ?: "Album artwork",
+                contentDescription = song?.title ?: "Album cover",
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
-                placeholder = painterResource(R.drawable.img_default_album_art_1795433575214),
-                error = painterResource(R.drawable.img_default_album_art_1795433575214),
-                onError = { loadFailed = true }
+                loading = { ArtworkGlyph(iconSize) },
+                error = { ArtworkGlyph(iconSize) }
             )
         } else {
-            Image(
-                painter = painterResource(id = R.drawable.img_default_album_art_1795433575214),
-                contentDescription = song?.title ?: "Default album artwork",
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop
-            )
+            ArtworkGlyph(iconSize)
         }
     }
 }
 
+@Composable
+private fun ArtworkGlyph(iconSize: Dp) {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Icon(
+            imageVector = Icons.Default.MusicNote,
+            contentDescription = null,
+            tint = Color.White.copy(alpha = 0.42f),
+            modifier = Modifier.size(iconSize)
+        )
+    }
+}
+
 /**
- * Polished 8dp-grid Studio Track Row with active indicator and full contextual triple-dot menu.
+ * Clean, zero-jank track row modeled on flagship music apps:
+ * no heavy card wrappers, no per-row animation allocators, crisp typography & clear touch targets.
  */
 @Composable
 fun StudioSongRow(
@@ -140,146 +149,136 @@ fun StudioSongRow(
     val context = LocalContext.current
     var menuExpanded by remember { mutableStateOf(false) }
 
-    Surface(
+    Row(
         modifier = modifier
             .fillMaxWidth()
-            .testTag("song_row_${song.id}"),
-        shape = RoundedCornerShape(16.dp),
-        color = if (isCurrentSong) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-        } else {
-            Color.Transparent
-        },
-        tonalElevation = if (isCurrentSong) 2.dp else 0.dp
+            .testTag("song_row_${song.id}")
+            .background(
+                if (isCurrentSong) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+                else Color.Transparent
+            )
+            .clickable(onClick = onClick)
+            .padding(start = 16.dp, end = 6.dp, top = 9.dp, bottom = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .bounceClick(pressedScale = 0.985f, onClick = onClick)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(modifier = Modifier.size(52.dp)) {
-                TrackArtwork(
-                    song = song,
-                    showCovers = showCovers,
-                    sizePx = 144,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxSize()
-                )
-                if (isCurrentSong) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color.Black.copy(alpha = 0.45f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        ActiveTrackBars(
-                            isPlaying = isPlaying,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.width(12.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = song.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = if (isCurrentSong) FontWeight.Bold else FontWeight.SemiBold,
-                    color = if (isCurrentSong) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    if (isLiked) {
-                        Icon(
-                            imageVector = Icons.Default.Favorite,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(12.dp)
-                        )
-                    }
-                    Text(
-                        text = song.artist,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    Text(
-                        text = "·",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                    )
-                    Text(
-                        text = formatDuration(song.duration),
-                        style = MonoLabelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
-                    )
-                }
-            }
-
-            Box {
-                IconButton(
-                    onClick = { menuExpanded = true },
+        Box(modifier = Modifier.size(48.dp)) {
+            TrackArtwork(
+                song = song,
+                showCovers = showCovers,
+                sizePx = 112,
+                iconSize = 20.dp,
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.fillMaxSize()
+            )
+            if (isCurrentSong) {
+                Box(
                     modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("song_menu_${song.id}")
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color.Black.copy(alpha = 0.48f)),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.MoreVert,
-                        contentDescription = "Track options",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    ActiveTrackBars(
+                        isPlaying = isPlaying,
+                        color = Color.White,
+                        modifier = Modifier.size(16.dp)
                     )
                 }
+            }
+        }
 
+        Spacer(modifier = Modifier.width(14.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = song.title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = if (isCurrentSong) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (isCurrentSong) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                if (isLiked) {
+                    Icon(
+                        imageVector = Icons.Default.Favorite,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(11.dp)
+                    )
+                }
+                Text(
+                    text = song.artist,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                Text(
+                    text = "·",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                )
+                Text(
+                    text = formatDuration(song.duration),
+                    style = TabularCaption,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        Box {
+            IconButton(
+                onClick = { menuExpanded = true },
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("song_menu_${song.id}")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.MoreVert,
+                    contentDescription = "More options",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            if (menuExpanded) {
                 DropdownMenu(
-                    expanded = menuExpanded,
+                    expanded = true,
                     onDismissRequest = { menuExpanded = false },
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                 ) {
                     DropdownMenuItem(
-                        text = { Text("Play Now") },
-                        leadingIcon = {
-                            Icon(Icons.Default.PlayArrow, null, tint = MaterialTheme.colorScheme.primary)
-                        },
+                        text = { Text("Play") },
+                        leadingIcon = { Icon(Icons.Default.PlayArrow, null, tint = MaterialTheme.colorScheme.primary) },
                         onClick = {
                             menuExpanded = false
                             onClick()
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("Play Next") },
-                        leadingIcon = {
-                            Icon(Icons.Default.QueuePlayNext, null, tint = MaterialTheme.colorScheme.onSurface)
-                        },
+                        text = { Text("Play next") },
+                        leadingIcon = { Icon(Icons.Default.QueuePlayNext, null) },
                         onClick = {
                             menuExpanded = false
                             onPlayNext()
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("Add to Queue") },
-                        leadingIcon = {
-                            Icon(Icons.AutoMirrored.Filled.QueueMusic, null, tint = MaterialTheme.colorScheme.onSurface)
-                        },
+                        text = { Text("Add to queue") },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.QueueMusic, null) },
                         onClick = {
                             menuExpanded = false
                             onAddToQueue()
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text(if (isLiked) "Remove from Liked" else "Add to Liked") },
+                        text = { Text(if (isLiked) "Remove favorite" else "Add to favorites") },
                         leadingIcon = {
                             Icon(
                                 if (isLiked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
@@ -293,10 +292,8 @@ fun StudioSongRow(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("Add to Playlist") },
-                        leadingIcon = {
-                            Icon(Icons.AutoMirrored.Filled.PlaylistAdd, null, tint = MaterialTheme.colorScheme.onSurface)
-                        },
+                        text = { Text("Add to playlist") },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, null) },
                         onClick = {
                             menuExpanded = false
                             onAddToPlaylist()
@@ -305,15 +302,8 @@ fun StudioSongRow(
                     if (onRemoveFromPlaylist != null) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         DropdownMenuItem(
-                            text = {
-                                Text(
-                                    "Remove from Playlist",
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(Icons.Default.DeleteOutline, null, tint = MaterialTheme.colorScheme.error)
-                            },
+                            text = { Text("Remove from playlist", color = MaterialTheme.colorScheme.error) },
+                            leadingIcon = { Icon(Icons.Default.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) },
                             onClick = {
                                 menuExpanded = false
                                 onRemoveFromPlaylist()
@@ -322,20 +312,16 @@ fun StudioSongRow(
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     DropdownMenuItem(
-                        text = { Text("Track Details") },
-                        leadingIcon = {
-                            Icon(Icons.Default.Info, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        },
+                        text = { Text("Song info") },
+                        leadingIcon = { Icon(Icons.Default.Info, null) },
                         onClick = {
                             menuExpanded = false
                             onShowInfo()
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("Share Track") },
-                        leadingIcon = {
-                            Icon(Icons.Default.Share, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        },
+                        text = { Text("Share") },
+                        leadingIcon = { Icon(Icons.Default.Share, null) },
                         onClick = {
                             menuExpanded = false
                             shareTrackIntent(context, song)
@@ -357,8 +343,7 @@ fun TrackInfoBottomSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        tonalElevation = 6.dp
+        containerColor = MaterialTheme.colorScheme.surfaceContainer
     ) {
         Column(
             modifier = Modifier
@@ -366,24 +351,24 @@ fun TrackInfoBottomSheet(
                 .navigationBarsPadding()
                 .padding(horizontal = 24.dp)
                 .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 TrackArtwork(
                     song = song,
                     showCovers = showCovers,
-                    sizePx = 200,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.size(68.dp)
+                    sizePx = 160,
+                    iconSize = 26.dp,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.size(60.dp)
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = song.title,
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -398,14 +383,14 @@ fun TrackInfoBottomSheet(
                 IconButton(
                     onClick = onShare,
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(44.dp)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 ) {
                     Icon(
                         Icons.Default.Share,
-                        contentDescription = "Share track",
-                        tint = MaterialTheme.colorScheme.primary
+                        contentDescription = "Share",
+                        tint = MaterialTheme.colorScheme.onSurface
                     )
                 }
             }
@@ -413,20 +398,22 @@ fun TrackInfoBottomSheet(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
             InfoMetadataRow("Album", song.album)
-            InfoMetadataRow("Duration", formatDuration(song.duration), mono = true)
-            InfoMetadataRow("Format", song.formatLabel, mono = true)
-            InfoMetadataRow("File Size", formatFileSize(song.size), mono = true)
-            InfoMetadataRow("Genre", song.genre)
-            if (song.year > 0) {
-                InfoMetadataRow("Year", song.year.toString(), mono = true)
+            InfoMetadataRow("Duration", formatDuration(song.duration))
+            InfoMetadataRow("Format", song.formatLabel)
+            InfoMetadataRow("Size", formatFileSize(song.size))
+            if (song.genre.isNotBlank() && song.genre != "Unknown Genre") {
+                InfoMetadataRow("Genre", song.genre)
             }
-            InfoMetadataRow("Source", song.folderName)
+            if (song.year > 0) {
+                InfoMetadataRow("Year", song.year.toString())
+            }
+            InfoMetadataRow("Folder", song.folderName)
         }
     }
 }
 
 @Composable
-private fun InfoMetadataRow(label: String, value: String, mono: Boolean = false) {
+private fun InfoMetadataRow(label: String, value: String) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -439,7 +426,7 @@ private fun InfoMetadataRow(label: String, value: String, mono: Boolean = false)
         )
         Text(
             text = value,
-            style = if (mono) MonoLabelSmall else MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
@@ -449,14 +436,14 @@ private fun InfoMetadataRow(label: String, value: String, mono: Boolean = false)
 }
 
 fun shareTrackIntent(context: Context, song: Song) {
-    val shareText = "Listening to \"${song.title}\" by ${song.artist} (${song.album}) on VragPlayer"
+    val shareText = "${song.title} — ${song.artist}"
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
         putExtra(Intent.EXTRA_SUBJECT, song.title)
         putExtra(Intent.EXTRA_TEXT, shareText)
     }
     try {
-        context.startActivity(Intent.createChooser(intent, "Share Track"))
+        context.startActivity(Intent.createChooser(intent, "Share"))
     } catch (_: Exception) {
     }
 }

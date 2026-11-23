@@ -1,6 +1,7 @@
 package com.example
 
 import android.app.PictureInPictureParams
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
@@ -43,6 +44,8 @@ class MainActivity : ComponentActivity() {
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !isInPictureInPictureMode &&
+            packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) &&
             musicViewModel.pipEnabled.value &&
             musicViewModel.isPlaying.value &&
             musicViewModel.currentSong.value != null
@@ -52,8 +55,8 @@ class MainActivity : ComponentActivity() {
                     .setAspectRatio(Rational(16, 9))
                     .build()
                 enterPictureInPictureMode(params)
-            } catch (_: Exception) {
-                // Gracefully degrade to MediaStyle notification if PiP is restricted
+            } catch (_: Throwable) {
+                // Gracefully degrade to media notification
             }
         }
     }

@@ -25,20 +25,21 @@ class VragApplication : Application(), ImageLoaderFactory {
         return ImageLoader.Builder(this)
             .memoryCache {
                 MemoryCache.Builder(this)
-                    // Cap memory cache at 15% of app heap to keep RAM footprint low
-                    .maxSizePercent(0.15)
+                    // Tight 10% memory cache cap for smooth low-RAM phone performance
+                    .maxSizePercent(0.10)
                     .build()
             }
             .diskCache {
                 DiskCache.Builder()
-                    .directory(File(cacheDir, "vrag_image_cache"))
-                    .maxSizeBytes(40L * 1024L * 1024L) // 40 MB cap
+                    .directory(File(cacheDir, "vrag_art_cache"))
+                    .maxSizeBytes(20L * 1024L * 1024L)
                     .build()
             }
             .memoryCachePolicy(CachePolicy.ENABLED)
             .diskCachePolicy(CachePolicy.ENABLED)
             .bitmapConfig(Bitmap.Config.RGB_565)
-            .crossfade(220)
+            .crossfade(false)
+            .allowHardware(true)
             .respectCacheHeaders(false)
             .build()
     }

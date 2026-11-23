@@ -3,29 +3,26 @@ package com.example.ui
 import android.content.ComponentName
 import android.content.Context
 import android.content.SharedPreferences
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import coil.imageLoader
-import com.example.R
 import com.example.data.ListeningStats
 import com.example.data.MediaRepository
 import com.example.data.Song
 import com.example.data.StatsRepository
 import com.example.service.PlaybackService
-import com.example.ui.theme.StudioCoral
+import com.example.ui.theme.AccentCrimson
 import com.example.ui.theme.ThemeMode
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
@@ -38,7 +35,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
 import java.util.UUID
 
 @Immutable
@@ -50,17 +46,25 @@ data class Playlist(
 
 enum class EqualizerPreset(val label: String, val bands: List<Float>) {
     FLAT("Flat", listOf(0f, 0f, 0f, 0f, 0f)),
-    BASS_BOOST("Bass Boost", listOf(9f, 6f, 1f, 0f, -1f)),
-    TREBLE_BOOST("Treble Boost", listOf(-1f, 0f, 2f, 7f, 10f)),
-    VOCAL("Vocal Studio", listOf(-3f, 1f, 8f, 5f, 1f)),
-    ACOUSTIC("Acoustic Warmth", listOf(4f, 2f, 3f, 4f, 3f)),
-    ELECTRONIC("Electronic Punch", listOf(7f, 4f, -1f, 5f, 8f)),
-    LATE_NIGHT("Late Night", listOf(3f, 1f, -1f, -2f, -3f));
+    BASS_BOOST("Bass", listOf(8f, 5f, 1f, 0f, -1f)),
+    TREBLE_BOOST("Treble", listOf(-1f, 0f, 2f, 6f, 9f)),
+    VOCAL("Vocal", listOf(-2f, 1f, 7f, 4f, 1f)),
+    ACOUSTIC("Acoustic", listOf(3f, 2f, 3f, 4f, 2f)),
+    ELECTRONIC("Electronic", listOf(6f, 3f, -1f, 4f, 7f)),
+    LATE_NIGHT("Late Night", listOf(2f, 1f, -1f, -2f, -3f));
 
     companion object {
         fun fromLabel(label: String): EqualizerPreset? = entries.find { it.label == label }
     }
 }
+
+private data class PendingPlayRequest(
+    val song: Song,
+    val sourceList: List<Song>,
+    val sourceLabel: String,
+    val playlistId: String?,
+    val shuffle: Boolean
+)
 
 class MusicViewModel(
     private val mediaRepository: MediaRepository,
@@ -77,7 +81,7 @@ class MusicViewModel(
     private val _queue = MutableStateFlow<List<Song>>(emptyList())
     val queue: StateFlow<List<Song>> = _queue.asStateFlow()
 
-    private val _activeQueueSource = MutableStateFlow("All Tracks")
+    private val _activeQueueSource = MutableStateFlow("Library")
     val activeQueueSource: StateFlow<String> = _activeQueueSource.asStateFlow()
 
     private val _activePlaylistId = MutableStateFlow<String?>(null)
@@ -131,7 +135,7 @@ class MusicViewModel(
     val sortAscending: StateFlow<Boolean> = _sortAscending.asStateFlow()
 
     // Audio DSP & Sleep Timer
-    private val _eqEnabled = MutableStateFlow(true)
+    private val _eqEnabled = MutableStateFlow(false)
     val eqEnabled: StateFlow<Boolean> = _eqEnabled.asStateFlow()
 
     private val _equalizerPreset = MutableStateFlow("Flat")
@@ -140,7 +144,7 @@ class MusicViewModel(
     private val _equalizerBands = MutableStateFlow(listOf(0f, 0f, 0f, 0f, 0f))
     val equalizerBands: StateFlow<List<Float>> = _equalizerBands.asStateFlow()
 
-    private val _bassBoostStrength = MutableStateFlow(0) // 0..1000
+    private val _bassBoostStrength = MutableStateFlow(0)
     val bassBoostStrength: StateFlow<Int> = _bassBoostStrength.asStateFlow()
 
     private val _crossfadeSeconds = MutableStateFlow(0)
@@ -159,28 +163,20 @@ class MusicViewModel(
     private val _themeMode = MutableStateFlow(ThemeMode.DARK_STUDIO)
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
 
-    private val _accentColor = MutableStateFlow(StudioCoral)
+    private val _accentColor = MutableStateFlow(AccentCrimson)
     val accentColor: StateFlow<Color> = _accentColor.asStateFlow()
 
     private val _showCovers = MutableStateFlow(true)
     val showCovers: StateFlow<Boolean> = _showCovers.asStateFlow()
 
-    private val _visualizerEnabled = MutableStateFlow(true)
-    val visualizerEnabled: StateFlow<Boolean> = _visualizerEnabled.asStateFlow()
-
-    private val _pipEnabled = MutableStateFlow(true)
+    private val _pipEnabled = MutableStateFlow(false)
     val pipEnabled: StateFlow<Boolean> = _pipEnabled.asStateFlow()
 
-    private val _interfaceScale = MutableStateFlow(1.0f)
-    val interfaceScale: StateFlow<Float> = _interfaceScale.asStateFlow()
-
-    private val _username = MutableStateFlow("Listener")
+    private val _username = MutableStateFlow("My Music")
     val username: StateFlow<String> = _username.asStateFlow()
 
-    // Real Analytics StateFlow from StatsRepository
     val stats: StateFlow<ListeningStats> = statsRepository.stats
 
-    // Snackbar / Status feedback
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
 
@@ -189,10 +185,12 @@ class MusicViewModel(
         private set
 
     private var sharedPrefs: SharedPreferences? = null
-    private var defaultArtworkBytes: ByteArray? = null
     private var sleepTimerJob: Job? = null
+    private var queueSyncJob: Job? = null
+    private var pendingPlayRequest: PendingPlayRequest? = null
 
     init {
+        // Lightweight play-time ticker — StatsRepository buffers seconds in memory so zero 1Hz UI recomposition
         viewModelScope.launch {
             while (isActive) {
                 delay(1000L)
@@ -217,42 +215,37 @@ class MusicViewModel(
             val prefs = appContext.getSharedPreferences("vrag_prefs", Context.MODE_PRIVATE)
             sharedPrefs = prefs
             loadPreferences(prefs)
-            prepareDefaultArtworkBytes(appContext)
         }
 
         if (mediaControllerFuture != null) return
 
-        val sessionToken = SessionToken(appContext, ComponentName(appContext, PlaybackService::class.java))
-        mediaControllerFuture = MediaController.Builder(appContext, sessionToken).buildAsync()
-        mediaControllerFuture?.addListener({
-            try {
-                val controller = mediaControllerFuture?.get() ?: return@addListener
-                mediaController = controller
-                attachPlayerListener(controller)
-                syncFromExistingController(controller)
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        }, MoreExecutors.directExecutor())
-    }
-
-    private fun prepareDefaultArtworkBytes(context: Context) {
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                val options = BitmapFactory.Options().apply { inSampleSize = 2 }
-                val bmp = BitmapFactory.decodeResource(
-                    context.resources,
-                    R.drawable.img_default_album_art_1795433575214,
-                    options
-                )
-                if (bmp != null) {
-                    val out = ByteArrayOutputStream()
-                    bmp.compress(Bitmap.CompressFormat.JPEG, 78, out)
-                    defaultArtworkBytes = out.toByteArray()
-                    bmp.recycle()
+        try {
+            val sessionToken = SessionToken(appContext, ComponentName(appContext, PlaybackService::class.java))
+            mediaControllerFuture = MediaController.Builder(appContext, sessionToken).buildAsync()
+            mediaControllerFuture?.addListener({
+                try {
+                    val controller = mediaControllerFuture?.get() ?: return@addListener
+                    mediaController = controller
+                    attachPlayerListener(controller)
+                    val pending = pendingPlayRequest
+                    if (pending != null) {
+                        pendingPlayRequest = null
+                        playFromList(
+                            song = pending.song,
+                            sourceList = pending.sourceList,
+                            sourceLabel = pending.sourceLabel,
+                            playlistId = pending.playlistId,
+                            shuffle = pending.shuffle
+                        )
+                    } else {
+                        syncFromExistingController(controller)
+                    }
+                } catch (_: Throwable) {
+                    mediaControllerFuture = null
                 }
-            } catch (_: Exception) {
-            }
+            }, MoreExecutors.directExecutor())
+        } catch (_: Throwable) {
+            mediaControllerFuture = null
         }
     }
 
@@ -260,21 +253,19 @@ class MusicViewModel(
         val likes = prefs.getStringSet("liked_songs", emptySet()) ?: emptySet()
         _likedSongs.value = likes.mapNotNull { it.toLongOrNull() }.toSet()
 
-        _username.value = prefs.getString("profile_username", "Listener") ?: "Listener"
+        _username.value = prefs.getString("profile_username", "My Music") ?: "My Music"
         _showCovers.value = prefs.getBoolean("settings_show_covers", true)
-        _visualizerEnabled.value = prefs.getBoolean("settings_visualizer", true)
-        _pipEnabled.value = prefs.getBoolean("settings_pip", true)
-        _interfaceScale.value = prefs.getFloat("settings_interface_scale", 1.0f).coerceIn(0.85f, 1.20f)
+        _pipEnabled.value = prefs.getBoolean("settings_pip", false)
         _themeMode.value = ThemeMode.fromKey(prefs.getString("theme_mode", ThemeMode.DARK_STUDIO.key))
 
-        val savedAccentHex = prefs.getString("theme_accent_hex", "#FF6B4A") ?: "#FF6B4A"
+        val savedAccentHex = prefs.getString("theme_accent_hex", "#FA2D48") ?: "#FA2D48"
         try {
             _accentColor.value = Color(android.graphics.Color.parseColor(savedAccentHex))
         } catch (_: Exception) {
-            _accentColor.value = StudioCoral
+            _accentColor.value = AccentCrimson
         }
 
-        _eqEnabled.value = prefs.getBoolean("eq_enabled", true)
+        _eqEnabled.value = prefs.getBoolean("eq_enabled", false)
         _equalizerPreset.value = prefs.getString("equalizer_preset", "Flat") ?: "Flat"
         val savedBands = prefs.getString("equalizer_bands", "0,0,0,0,0") ?: "0,0,0,0,0"
         val parsedBands = savedBands.split(",").map { it.toFloatOrNull() ?: 0f }
@@ -315,6 +306,10 @@ class MusicViewModel(
                 }
             }
 
+            override fun onPlayerError(error: PlaybackException) {
+                showMessage("Unable to play this audio file")
+            }
+
             override fun onRepeatModeChanged(repeatMode: Int) {
                 _repeatMode.value = when (repeatMode) {
                     Player.REPEAT_MODE_ALL -> 1
@@ -330,9 +325,9 @@ class MusicViewModel(
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 if (_sleepAfterCurrentTrack.value && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
                     _sleepAfterCurrentTrack.value = false
-                    controller.pause()
+                    safeController { it.pause() }
                     _isPlaying.value = false
-                    showMessage("Sleep timer paused playback at end of track")
+                    showMessage("Paused at end of track")
                 }
 
                 val songId = mediaItem?.mediaId?.toLongOrNull() ?: return
@@ -345,35 +340,33 @@ class MusicViewModel(
         })
     }
 
-    /**
-     * Re-synchronizes ViewModel state when attaching to an already-running PlaybackService
-     * (e.g. after returning from background, rotation, or process recreation).
-     */
     private fun syncFromExistingController(controller: MediaController) {
-        _isPlaying.value = controller.isPlaying
-        _shuffleModeEnabled.value = controller.shuffleModeEnabled
-        _repeatMode.value = when (controller.repeatMode) {
-            Player.REPEAT_MODE_ALL -> 1
-            Player.REPEAT_MODE_ONE -> 2
-            else -> 0
-        }
-        _playbackSpeed.value = controller.playbackParameters.speed
+        try {
+            _isPlaying.value = controller.isPlaying
+            _shuffleModeEnabled.value = controller.shuffleModeEnabled
+            _repeatMode.value = when (controller.repeatMode) {
+                Player.REPEAT_MODE_ALL -> 1
+                Player.REPEAT_MODE_ONE -> 2
+                else -> 0
+            }
+            _playbackSpeed.value = controller.playbackParameters.speed
 
-        val activeId = controller.currentMediaItem?.mediaId?.toLongOrNull()
-        if (activeId != null) {
-            val found = _songs.value.find { it.id == activeId }
-            if (found != null) {
-                _currentSong.value = found
+            val activeId = controller.currentMediaItem?.mediaId?.toLongOrNull()
+            if (activeId != null) {
+                _songs.value.find { it.id == activeId }?.let { _currentSong.value = it }
             }
-        }
-        if (controller.mediaItemCount > 0 && _songs.value.isNotEmpty()) {
-            val restoredQueue = (0 until controller.mediaItemCount).mapNotNull { idx ->
-                val id = controller.getMediaItemAt(idx).mediaId.toLongOrNull()
-                _songs.value.find { it.id == id }
+            val count = controller.mediaItemCount
+            if (count > 0 && _songs.value.isNotEmpty()) {
+                val songMap = _songs.value.associateBy { it.id }
+                val restoredQueue = (0 until count).mapNotNull { idx ->
+                    val id = controller.getMediaItemAt(idx).mediaId.toLongOrNull()
+                    if (id != null) songMap[id] else null
+                }
+                if (restoredQueue.isNotEmpty()) {
+                    _queue.value = restoredQueue
+                }
             }
-            if (restoredQueue.isNotEmpty()) {
-                _queue.value = restoredQueue
-            }
+        } catch (_: Throwable) {
         }
     }
 
@@ -381,27 +374,32 @@ class MusicViewModel(
         viewModelScope.launch {
             _isLoadingLibrary.value = true
             val audioFiles = mediaRepository.getAudioFiles(includeBuiltInDemoIfEmpty)
-            val sorted = sortSongsList(audioFiles, _sortType.value, _sortAscending.value)
+            val sorted = withContext(Dispatchers.Default) {
+                sortSongsList(audioFiles, _sortType.value, _sortAscending.value)
+            }
             _songs.value = sorted
 
-            // Only seed queue if nothing is currently queued (NEVER clobber an active playlist queue!)
             if (_queue.value.isEmpty() && sorted.isNotEmpty()) {
                 _queue.value = sorted
-                _activeQueueSource.value = "All Tracks"
+                _activeQueueSource.value = "Library"
             }
 
-            // Re-sync current song if PlaybackService was already playing before songs finished loading
-            mediaController?.currentMediaItem?.mediaId?.toLongOrNull()?.let { activeId ->
-                sorted.find { it.id == activeId }?.let { _currentSong.value = it }
+            try {
+                mediaController?.currentMediaItem?.mediaId?.toLongOrNull()?.let { activeId ->
+                    sorted.find { it.id == activeId }?.let { _currentSong.value = it }
+                }
+            } catch (_: Throwable) {
             }
 
             val savedRecents = sharedPrefs?.getString("settings_recently_played", "") ?: ""
             if (savedRecents.isNotEmpty()) {
-                val idList = savedRecents.split(",").mapNotNull { it.toLongOrNull() }
-                val recentsList = idList.mapNotNull { id -> sorted.find { it.id == id } }
-                _recentlyPlayed.value = if (recentsList.isNotEmpty()) recentsList else sorted.take(5)
+                val songMap = sorted.associateBy { it.id }
+                val recentsList = savedRecents.split(",")
+                    .mapNotNull { it.toLongOrNull() }
+                    .mapNotNull { songMap[it] }
+                _recentlyPlayed.value = if (recentsList.isNotEmpty()) recentsList else sorted.take(6)
             } else {
-                _recentlyPlayed.value = sorted.take(5)
+                _recentlyPlayed.value = sorted.take(6)
             }
             _isLoadingLibrary.value = false
         }
@@ -412,32 +410,23 @@ class MusicViewModel(
             val added = mediaRepository.importAudioUris(uris)
             if (added > 0) {
                 loadMedia(includeBuiltInDemoIfEmpty = true)
-                showMessage("Imported $added audio ${if (added == 1) "file" else "files"}")
+                showMessage("Imported $added ${if (added == 1) "song" else "songs"}")
             } else {
-                showMessage("Selected audio is already in your library")
+                showMessage("Already in your library")
             }
         }
     }
 
-    // --- MediaItem Builder with rich lock-screen / notification metadata ---
-
+    /**
+     * Ultra-lightweight MediaItem builder — NEVER attaches raw artwork ByteArrays so
+     * Binder IPC stays tiny and NEVER throws TransactionTooLargeException.
+     */
     private fun Song.toMediaItem(): MediaItem {
         val metaBuilder = MediaMetadata.Builder()
             .setTitle(title)
             .setArtist(artist)
             .setAlbumTitle(album)
-            .setGenre(genre)
-        if (trackNumber > 0) {
-            metaBuilder.setTrackNumber(trackNumber)
-        }
-        val artUri = albumArtUri
-        if (artUri != null) {
-            metaBuilder.setArtworkUri(artUri)
-        } else {
-            defaultArtworkBytes?.let { bytes ->
-                metaBuilder.setArtworkData(bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
-            }
-        }
+        albumArtUri?.let { metaBuilder.setArtworkUri(it) }
 
         return MediaItem.Builder()
             .setUri(uri)
@@ -446,12 +435,83 @@ class MusicViewModel(
             .build()
     }
 
-    // --- Single-Pass Atomic Playback & Strict Playlist Queue Isolation ---
+    private inline fun safeController(block: (MediaController) -> Unit) {
+        val controller = mediaController ?: return
+        try {
+            block(controller)
+        } catch (_: Throwable) {
+        }
+    }
+
+    /**
+     * Plays the tapped song IMMEDIATELY (single tiny Binder call -> instant start)
+     * and then syncs surrounding queue items in safe 80-item chunks so even 5,000-song
+     * libraries NEVER lag or throw TransactionTooLargeException.
+     */
+    private fun pushQueueToControllerSafe(
+        controller: MediaController,
+        finalQueue: List<Song>,
+        startIndex: Int
+    ) {
+        queueSyncJob?.cancel()
+        val safeStart = startIndex.coerceIn(0, finalQueue.lastIndex)
+        val startSong = finalQueue[safeStart]
+
+        try {
+            controller.shuffleModeEnabled = false
+            _shuffleModeEnabled.value = false
+
+            if (finalQueue.size <= BINDER_SAFE_CHUNK) {
+                controller.setMediaItems(finalQueue.map { it.toMediaItem() }, safeStart, 0L)
+                controller.prepare()
+                controller.play()
+                return
+            }
+
+            // Instant playback start for the selected track
+            controller.setMediaItem(startSong.toMediaItem(), 0L)
+            controller.prepare()
+            controller.play()
+
+            // Asynchronously populate the rest of the queue in tiny Binder-safe chunks
+            val beforeSongs = finalQueue.subList(0, safeStart)
+            val afterSongs = if (safeStart + 1 < finalQueue.size) {
+                finalQueue.subList(safeStart + 1, finalQueue.size)
+            } else emptyList()
+
+            queueSyncJob = viewModelScope.launch(Dispatchers.Main) {
+                var insertedBefore = 0
+                for (chunk in beforeSongs.chunked(BINDER_SAFE_CHUNK)) {
+                    if (!isActive) return@launch
+                    val items = withContext(Dispatchers.Default) { chunk.map { it.toMediaItem() } }
+                    try {
+                        controller.addMediaItems(insertedBefore, items)
+                        insertedBefore += items.size
+                    } catch (_: Throwable) {
+                        return@launch
+                    }
+                }
+                for (chunk in afterSongs.chunked(BINDER_SAFE_CHUNK)) {
+                    if (!isActive) return@launch
+                    val items = withContext(Dispatchers.Default) { chunk.map { it.toMediaItem() } }
+                    try {
+                        controller.addMediaItems(items)
+                    } catch (_: Throwable) {
+                        return@launch
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+            showMessage("Could not start playback")
+        }
+    }
+
+    // --- Single-Pass Playback & Strict Playlist Queue Isolation ---
 
     fun playFromList(
         song: Song,
         sourceList: List<Song>,
-        sourceLabel: String = "All Tracks",
+        sourceLabel: String = "Library",
         playlistId: String? = null,
         shuffle: Boolean = false
     ) {
@@ -470,14 +530,10 @@ class MusicViewModel(
 
         val controller = mediaController
         if (controller != null) {
-            // Keep ExoPlayer shuffle synced: when playing a playlist in order, disable player shuffle
-            controller.shuffleModeEnabled = false
-            _shuffleModeEnabled.value = false
-
-            val mediaItems = finalQueue.map { it.toMediaItem() }
-            controller.setMediaItems(mediaItems, startIndex, 0L)
-            controller.prepare()
-            controller.play()
+            pushQueueToControllerSafe(controller, finalQueue, startIndex)
+        } else {
+            // Controller still binding — auto-start the instant it connects!
+            pendingPlayRequest = PendingPlayRequest(song, finalQueue, sourceLabel, playlistId, false)
         }
         recordCurrentSongChange(song)
         _isPlaying.value = true
@@ -487,13 +543,13 @@ class MusicViewModel(
         val playlist = _playlists.value.find { it.id == playlistId } ?: return
         val playlistSongs = resolvePlaylistSongs(playlist)
         if (playlistSongs.isEmpty()) {
-            showMessage("Playlist \"${playlist.name}\" has no songs yet")
+            showMessage("\"${playlist.name}\" has no songs yet")
             return
         }
         playFromList(
             song = playlistSongs.first(),
             sourceList = playlistSongs,
-            sourceLabel = "Playlist · ${playlist.name}",
+            sourceLabel = playlist.name,
             playlistId = playlist.id,
             shuffle = false
         )
@@ -503,20 +559,20 @@ class MusicViewModel(
         val playlist = _playlists.value.find { it.id == playlistId } ?: return
         val playlistSongs = resolvePlaylistSongs(playlist)
         if (playlistSongs.isEmpty()) {
-            showMessage("Playlist \"${playlist.name}\" has no songs yet")
+            showMessage("\"${playlist.name}\" has no songs yet")
             return
         }
         val shuffled = playlistSongs.shuffled()
         playFromList(
             song = shuffled.first(),
             sourceList = shuffled,
-            sourceLabel = "Shuffled · ${playlist.name}",
+            sourceLabel = playlist.name,
             playlistId = playlist.id,
-            shuffle = false // Already shuffled into explicit queue order so Queue screen matches playback 1:1
+            shuffle = false
         )
     }
 
-    fun playAllShuffled(sourceList: List<Song> = _songs.value, sourceLabel: String = "Shuffled Library") {
+    fun playAllShuffled(sourceList: List<Song> = _songs.value, sourceLabel: String = "Shuffled") {
         if (sourceList.isEmpty()) return
         val shuffled = sourceList.shuffled()
         playFromList(
@@ -534,13 +590,16 @@ class MusicViewModel(
         val song = currentQueue[index]
         val controller = mediaController
         if (controller != null) {
-            if (controller.mediaItemCount != currentQueue.size) {
-                controller.setMediaItems(currentQueue.map { it.toMediaItem() }, index, 0L)
-            } else {
-                controller.seekTo(index, 0L)
+            try {
+                if (index < controller.mediaItemCount) {
+                    controller.seekTo(index, 0L)
+                    controller.prepare()
+                    controller.play()
+                } else {
+                    pushQueueToControllerSafe(controller, currentQueue, index)
+                }
+            } catch (_: Throwable) {
             }
-            controller.prepare()
-            controller.play()
         }
         recordCurrentSongChange(song)
         _isPlaying.value = true
@@ -549,32 +608,36 @@ class MusicViewModel(
     fun playNextInQueue(song: Song) {
         val currentQueue = _queue.value.toMutableList()
         val controller = mediaController
-        val currentIndex = controller?.currentMediaItemIndex
-            ?.takeIf { it in currentQueue.indices }
+        val currentIndex = try {
+            controller?.currentMediaItemIndex?.takeIf { it in currentQueue.indices }
+        } catch (_: Throwable) { null }
             ?: currentQueue.indexOfFirst { it.id == _currentSong.value?.id }.coerceAtLeast(-1)
 
         val insertIndex = (currentIndex + 1).coerceIn(0, currentQueue.size)
         currentQueue.add(insertIndex, song)
         _queue.value = currentQueue
-        controller?.addMediaItem(insertIndex, song.toMediaItem())
-        showMessage("\"${song.title}\" will play next")
+        safeController {
+            val safePos = insertIndex.coerceIn(0, it.mediaItemCount)
+            it.addMediaItem(safePos, song.toMediaItem())
+        }
+        showMessage("Playing \"${song.title}\" next")
     }
 
     fun addToQueue(song: Song) {
-        val currentQueue = _queue.value.toMutableList()
-        currentQueue.add(song)
-        _queue.value = currentQueue
-        mediaController?.addMediaItem(song.toMediaItem())
-        showMessage("Added \"${song.title}\" to queue")
+        _queue.value = _queue.value + song
+        safeController { it.addMediaItem(song.toMediaItem()) }
+        showMessage("Added to queue")
     }
 
     fun addListToQueue(list: List<Song>, label: String) {
         if (list.isEmpty()) return
-        val currentQueue = _queue.value.toMutableList()
-        currentQueue.addAll(list)
-        _queue.value = currentQueue
-        mediaController?.addMediaItems(list.map { it.toMediaItem() })
-        showMessage("Added $label (${list.size} tracks) to queue")
+        _queue.value = _queue.value + list
+        safeController { controller ->
+            list.chunked(BINDER_SAFE_CHUNK).forEach { chunk ->
+                controller.addMediaItems(chunk.map { it.toMediaItem() })
+            }
+        }
+        showMessage("Added $label to queue")
     }
 
     fun moveQueueItem(fromIndex: Int, toIndex: Int) {
@@ -583,7 +646,11 @@ class MusicViewModel(
         val item = list.removeAt(fromIndex)
         list.add(toIndex, item)
         _queue.value = list
-        mediaController?.moveMediaItem(fromIndex, toIndex)
+        safeController {
+            if (fromIndex < it.mediaItemCount && toIndex < it.mediaItemCount) {
+                it.moveMediaItem(fromIndex, toIndex)
+            }
+        }
     }
 
     fun removeQueueItem(index: Int) {
@@ -591,7 +658,9 @@ class MusicViewModel(
         if (index !in list.indices) return
         val removed = list.removeAt(index)
         _queue.value = list
-        mediaController?.removeMediaItem(index)
+        safeController {
+            if (index < it.mediaItemCount) it.removeMediaItem(index)
+        }
         if (list.isEmpty()) {
             _currentSong.value = null
             _isPlaying.value = false
@@ -604,7 +673,7 @@ class MusicViewModel(
     fun clearUpcomingQueue() {
         val current = _currentSong.value ?: return
         _queue.value = listOf(current)
-        mediaController?.let { controller ->
+        safeController { controller ->
             val currentIdx = controller.currentMediaItemIndex
             if (currentIdx >= 0 && controller.mediaItemCount > 1) {
                 if (currentIdx + 1 < controller.mediaItemCount) {
@@ -615,7 +684,7 @@ class MusicViewModel(
                 }
             }
         }
-        showMessage("Cleared upcoming tracks")
+        showMessage("Cleared upcoming songs")
     }
 
     fun saveQueueAsPlaylist(name: String) {
@@ -627,7 +696,7 @@ class MusicViewModel(
         )
         _playlists.value = _playlists.value + newPlaylist
         savePlaylists()
-        showMessage("Saved queue as \"$trimmed\"")
+        showMessage("Saved as \"$trimmed\"")
     }
 
     fun togglePlayback() {
@@ -635,7 +704,7 @@ class MusicViewModel(
         if (_currentSong.value == null) {
             val seed = _queue.value.ifEmpty { _songs.value }
             if (seed.isNotEmpty()) {
-                playFromList(seed.first(), seed, _activeQueueSource.value)
+                playAllShuffled(seed, "Shuffled")
             }
             return
         }
@@ -643,19 +712,22 @@ class MusicViewModel(
             _isPlaying.value = !_isPlaying.value
             return
         }
-        if (controller.isPlaying) {
-            controller.pause()
-            _isPlaying.value = false
-        } else {
-            if (controller.mediaItemCount == 0 && _queue.value.isNotEmpty()) {
-                val idx = _queue.value.indexOfFirst { it.id == _currentSong.value?.id }.coerceAtLeast(0)
-                controller.setMediaItems(_queue.value.map { it.toMediaItem() }, idx, 0L)
-                controller.prepare()
-            } else if (controller.playbackState == Player.STATE_ENDED) {
-                controller.seekTo(0, 0L)
+        try {
+            if (controller.isPlaying) {
+                controller.pause()
+                _isPlaying.value = false
+            } else {
+                if (controller.mediaItemCount == 0 && _queue.value.isNotEmpty()) {
+                    val idx = _queue.value.indexOfFirst { it.id == _currentSong.value?.id }.coerceAtLeast(0)
+                    pushQueueToControllerSafe(controller, _queue.value, idx)
+                    return
+                } else if (controller.playbackState == Player.STATE_ENDED) {
+                    controller.seekTo(0, 0L)
+                }
+                controller.play()
+                _isPlaying.value = true
             }
-            controller.play()
-            _isPlaying.value = true
+        } catch (_: Throwable) {
         }
     }
 
@@ -663,15 +735,17 @@ class MusicViewModel(
         val controller = mediaController
         val currentQueue = _queue.value
         if (controller != null) {
-            if (controller.hasNextMediaItem()) {
-                controller.seekToNextMediaItem()
-                if (!controller.isPlaying) {
-                    controller.prepare()
-                    controller.play()
+            try {
+                if (controller.hasNextMediaItem()) {
+                    controller.seekToNextMediaItem()
+                    if (!controller.isPlaying) {
+                        controller.prepare()
+                        controller.play()
+                    }
+                } else if (currentQueue.isNotEmpty()) {
+                    playSongAtIndex(0)
                 }
-            } else if (currentQueue.isNotEmpty()) {
-                // Respect queue boundaries strictly (e.g., stays inside active playlist!)
-                playSongAtIndex(0)
+            } catch (_: Throwable) {
             }
         } else if (currentQueue.isNotEmpty()) {
             val currentIdx = currentQueue.indexOfFirst { it.id == _currentSong.value?.id }
@@ -684,12 +758,15 @@ class MusicViewModel(
         val controller = mediaController
         val currentQueue = _queue.value
         if (controller != null) {
-            if (controller.currentPosition > 3000L) {
-                controller.seekTo(0L)
-            } else if (controller.hasPreviousMediaItem()) {
-                controller.seekToPreviousMediaItem()
-            } else if (currentQueue.isNotEmpty()) {
-                playSongAtIndex(currentQueue.lastIndex)
+            try {
+                if (controller.currentPosition > 3000L) {
+                    controller.seekTo(0L)
+                } else if (controller.hasPreviousMediaItem()) {
+                    controller.seekToPreviousMediaItem()
+                } else if (currentQueue.isNotEmpty()) {
+                    playSongAtIndex(currentQueue.lastIndex)
+                }
+            } catch (_: Throwable) {
             }
         } else if (currentQueue.isNotEmpty()) {
             val currentIdx = currentQueue.indexOfFirst { it.id == _currentSong.value?.id }
@@ -699,7 +776,7 @@ class MusicViewModel(
     }
 
     fun stopPlayback() {
-        mediaController?.let { controller ->
+        safeController { controller ->
             controller.pause()
             controller.seekTo(0L)
         }
@@ -708,28 +785,30 @@ class MusicViewModel(
     }
 
     fun seekTo(positionMs: Long) {
-        mediaController?.seekTo(positionMs.coerceAtLeast(0L))
+        safeController { it.seekTo(positionMs.coerceAtLeast(0L)) }
     }
 
     fun toggleRepeatMode() {
         val nextMode = (_repeatMode.value + 1) % 3
         _repeatMode.value = nextMode
-        mediaController?.repeatMode = when (nextMode) {
-            1 -> Player.REPEAT_MODE_ALL
-            2 -> Player.REPEAT_MODE_ONE
-            else -> Player.REPEAT_MODE_OFF
+        safeController {
+            it.repeatMode = when (nextMode) {
+                1 -> Player.REPEAT_MODE_ALL
+                2 -> Player.REPEAT_MODE_ONE
+                else -> Player.REPEAT_MODE_OFF
+            }
         }
     }
 
     fun toggleShuffleMode() {
         val nextMode = !_shuffleModeEnabled.value
         _shuffleModeEnabled.value = nextMode
-        mediaController?.shuffleModeEnabled = nextMode
+        safeController { it.shuffleModeEnabled = nextMode }
     }
 
     fun setPlaybackSpeed(speed: Float) {
         val clamped = speed.coerceIn(0.5f, 2.0f)
-        mediaController?.playbackParameters = PlaybackParameters(clamped)
+        safeController { it.playbackParameters = PlaybackParameters(clamped) }
         _playbackSpeed.value = clamped
     }
 
@@ -763,7 +842,7 @@ class MusicViewModel(
         sharedPrefs?.edit()
             ?.putStringSet("liked_songs", current.map { it.toString() }.toSet())
             ?.apply()
-        showMessage(if (added) "Added to Liked Songs" else "Removed from Liked Songs")
+        showMessage(if (added) "Added to Favorites" else "Removed from Favorites")
     }
 
     fun resolvePlaylistSongs(playlist: Playlist): List<Song> {
@@ -777,7 +856,7 @@ class MusicViewModel(
         val created = Playlist(name = sanitized, songIds = initialSongIds.distinct())
         _playlists.value = _playlists.value + created
         savePlaylists()
-        showMessage("Created playlist \"$sanitized\"")
+        showMessage("Created \"$sanitized\"")
         return created
     }
 
@@ -788,10 +867,10 @@ class MusicViewModel(
             if (it.id == id) it.copy(name = sanitized) else it
         }
         if (_activePlaylistId.value == id) {
-            _activeQueueSource.value = "Playlist · $sanitized"
+            _activeQueueSource.value = sanitized
         }
         savePlaylists()
-        showMessage("Renamed playlist to \"$sanitized\"")
+        showMessage("Renamed to \"$sanitized\"")
     }
 
     fun deletePlaylist(id: String) {
@@ -822,7 +901,7 @@ class MusicViewModel(
         if (added && _activePlaylistId.value == playlistId) {
             _songs.value.find { it.id == songId }?.let { song ->
                 _queue.value = _queue.value + song
-                mediaController?.addMediaItem(song.toMediaItem())
+                safeController { it.addMediaItem(song.toMediaItem()) }
             }
         }
         if (playlistName.isNotEmpty()) {
@@ -849,12 +928,16 @@ class MusicViewModel(
             val appended = addedIds.mapNotNull { songMap[it] }
             if (appended.isNotEmpty()) {
                 _queue.value = _queue.value + appended
-                mediaController?.addMediaItems(appended.map { it.toMediaItem() })
+                safeController { controller ->
+                    appended.chunked(BINDER_SAFE_CHUNK).forEach { chunk ->
+                        controller.addMediaItems(chunk.map { it.toMediaItem() })
+                    }
+                }
             }
         }
         if (addedIds.isNotEmpty()) {
-            val addedCount = addedIds.size
-            showMessage("Added $addedCount ${if (addedCount == 1) "track" else "tracks"} to \"$playlistName\"")
+            val count = addedIds.size
+            showMessage("Added $count ${if (count == 1) "song" else "songs"} to \"$playlistName\"")
         }
     }
 
@@ -863,14 +946,13 @@ class MusicViewModel(
             if (pl.id == playlistId) pl.copy(songIds = pl.songIds.filterNot { it == songId }) else pl
         }
         savePlaylists()
-        // If this playlist is currently playing, keep active queue strictly synced!
         if (_activePlaylistId.value == playlistId) {
             val idx = _queue.value.indexOfFirst { it.id == songId }
             if (idx != -1) {
                 removeQueueItem(idx)
             }
         }
-        showMessage("Removed track from playlist")
+        showMessage("Removed from playlist")
     }
 
     fun clearPlaylist(playlistId: String) {
@@ -882,9 +964,9 @@ class MusicViewModel(
             stopPlayback()
             _queue.value = emptyList()
             _currentSong.value = null
-            mediaController?.clearMediaItems()
+            safeController { it.clearMediaItems() }
         }
-        showMessage("Cleared playlist")
+        showMessage("Playlist cleared")
     }
 
     fun requestAddToPlaylist(song: Song?) {
@@ -932,14 +1014,19 @@ class MusicViewModel(
     fun setSorting(type: String, ascending: Boolean) {
         _sortType.value = type
         _sortAscending.value = ascending
-        _songs.value = sortSongsList(_songs.value, type, ascending)
+        viewModelScope.launch {
+            val sorted = withContext(Dispatchers.Default) {
+                sortSongsList(_songs.value, type, ascending)
+            }
+            _songs.value = sorted
+        }
     }
 
     internal fun sortSongsList(list: List<Song>, type: String, ascending: Boolean): List<Song> {
         return when (type) {
             "Artist" -> if (ascending) list.sortedBy { it.artist.lowercase() } else list.sortedByDescending { it.artist.lowercase() }
             "Duration" -> if (ascending) list.sortedBy { it.duration } else list.sortedByDescending { it.duration }
-            "Date Added" -> if (ascending) list.sortedBy { it.dateAdded } else list.sortedByDescending { it.dateAdded }
+            "Recent" -> if (ascending) list.sortedBy { it.dateAdded } else list.sortedByDescending { it.dateAdded }
             else -> if (ascending) list.sortedBy { it.title.lowercase() } else list.sortedByDescending { it.title.lowercase() }
         }
     }
@@ -1032,24 +1119,13 @@ class MusicViewModel(
         sharedPrefs?.edit()?.putBoolean("settings_show_covers", show)?.apply()
     }
 
-    fun setVisualizerEnabled(enabled: Boolean) {
-        _visualizerEnabled.value = enabled
-        sharedPrefs?.edit()?.putBoolean("settings_visualizer", enabled)?.apply()
-    }
-
     fun setPipEnabled(enabled: Boolean) {
         _pipEnabled.value = enabled
         sharedPrefs?.edit()?.putBoolean("settings_pip", enabled)?.apply()
     }
 
-    fun setInterfaceScale(scale: Float) {
-        val clamped = scale.coerceIn(0.85f, 1.20f)
-        _interfaceScale.value = clamped
-        sharedPrefs?.edit()?.putFloat("settings_interface_scale", clamped)?.apply()
-    }
-
     fun setUsername(name: String) {
-        val sanitized = name.trim().ifEmpty { "Listener" }
+        val sanitized = name.trim().ifEmpty { "My Music" }
         _username.value = sanitized
         sharedPrefs?.edit()?.putString("profile_username", sanitized)?.apply()
     }
@@ -1065,14 +1141,14 @@ class MusicViewModel(
                 val freedLabel = if (diskSizeBytes > 1024) {
                     "Cleared ${String.format(java.util.Locale.US, "%.1f MB", diskSizeBytes / (1024.0 * 1024.0))} cache"
                 } else {
-                    "Image cache cleared"
+                    "Artwork cache cleared"
                 }
                 showMessage(freedLabel)
             }
         }
     }
 
-    // --- Sleep Timer with Live Countdown ---
+    // --- Sleep Timer ---
 
     fun setSleepTimer(minutes: Int) {
         sleepTimerJob?.cancel()
@@ -1103,7 +1179,7 @@ class MusicViewModel(
         _sleepTimerRemainingMs.value = 0L
         _sleepAfterCurrentTrack.value = enabled
         if (enabled) {
-            showMessage("Playback will pause after this track")
+            showMessage("Will pause after this song")
         }
     }
 
@@ -1117,12 +1193,17 @@ class MusicViewModel(
 
     override fun onCleared() {
         super.onCleared()
+        queueSyncJob?.cancel()
         statsRepository.flushPlayTime()
         sleepTimerJob?.cancel()
         try {
             mediaControllerFuture?.let { MediaController.releaseFuture(it) }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
+    }
+
+    companion object {
+        private const val BINDER_SAFE_CHUNK = 80
     }
 
     class Factory(

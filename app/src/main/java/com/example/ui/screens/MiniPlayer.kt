@@ -1,18 +1,8 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,7 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
@@ -44,8 +33,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -73,136 +60,89 @@ fun MiniPlayer(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp)
-            .shadow(
-                elevation = 8.dp,
-                shape = RoundedCornerShape(20.dp),
-                ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
-                spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
-            )
+            .padding(horizontal = 10.dp, vertical = 6.dp)
             .pointerInput(song.id) {
                 detectHorizontalDragGestures(
                     onDragStart = { swipeAccumulator = 0f },
                     onDragEnd = {
-                        if (swipeAccumulator < -80f) {
-                            onNext()
-                        } else if (swipeAccumulator > 80f) {
-                            onPrevious()
-                        }
+                        if (swipeAccumulator < -72f) onNext()
+                        else if (swipeAccumulator > 72f) onPrevious()
                         swipeAccumulator = 0f
                     },
                     onDragCancel = { swipeAccumulator = 0f },
-                    onHorizontalDrag = { _, dragAmount ->
-                        swipeAccumulator += dragAmount
-                    }
+                    onHorizontalDrag = { _, dragAmount -> swipeAccumulator += dragAmount }
                 )
             }
             .testTag("mini_player_bar"),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 6.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh
     ) {
         Column {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .bounceClick(pressedScale = 0.985f, onClick = onPlayerClick)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .clickable(onClick = onPlayerClick)
+                    .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                AnimatedContent(
-                    targetState = song,
-                    transitionSpec = {
-                        fadeIn(tween(240)) togetherWith fadeOut(tween(180))
-                    },
-                    label = "mini_art_crossfade"
-                ) { current ->
-                    TrackArtwork(
-                        song = current,
-                        showCovers = showCovers,
-                        sizePx = 128,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.size(44.dp)
-                    )
-                }
+                TrackArtwork(
+                    song = song,
+                    showCovers = showCovers,
+                    sizePx = 112,
+                    iconSize = 18.dp,
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.size(44.dp)
+                )
 
                 Spacer(modifier = Modifier.width(12.dp))
 
-                AnimatedContent(
-                    targetState = song,
-                    transitionSpec = {
-                        (slideInHorizontally(tween(220)) { it / 6 } + fadeIn(tween(220))) togetherWith
-                            (slideOutHorizontally(tween(180)) { -it / 6 } + fadeOut(tween(160)))
-                    },
-                    modifier = Modifier.weight(1f),
-                    label = "mini_info_crossfade"
-                ) { current ->
-                    Column {
-                        Text(
-                            text = current.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = current.artist,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = song.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = song.artist,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                IconButton(
+                    onClick = onPlayPauseToggle,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("mini_player_play_pause")
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary)
-                            .bounceClick(withHaptic = true, onClick = onPlayPauseToggle)
-                            .testTag("mini_player_play_pause"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        AnimatedContent(
-                            targetState = isPlaying,
-                            transitionSpec = {
-                                (scaleIn(tween(150), initialScale = 0.8f) + fadeIn(tween(150))) togetherWith
-                                    (scaleOut(tween(120), targetScale = 0.8f) + fadeOut(tween(120)))
-                            },
-                            label = "mini_play_morph"
-                        ) { playing ->
-                            Icon(
-                                imageVector = if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                contentDescription = if (playing) "Pause" else "Play",
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
+                    Icon(
+                        imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        contentDescription = if (isPlaying) "Pause" else "Play",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
 
-                    IconButton(
-                        onClick = onNext,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("mini_player_next")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.SkipNext,
-                            contentDescription = "Skip next",
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
+                IconButton(
+                    onClick = onNext,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("mini_player_next")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SkipNext,
+                        contentDescription = "Next",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(24.dp)
+                    )
                 }
             }
 
-            // Isolated progress polling so MiniPlayer artwork/text never recomposes every tick
             MiniPlayerProgressBar(
                 isPlaying = isPlaying,
                 durationMs = song.duration,
@@ -221,10 +161,10 @@ private fun MiniPlayerProgressBar(
     var positionMs by remember { mutableLongStateOf(0L) }
 
     LaunchedEffect(isPlaying, durationMs) {
-        positionMs = mediaControllerProvider()?.currentPosition ?: 0L
+        positionMs = try { mediaControllerProvider()?.currentPosition ?: 0L } catch (_: Throwable) { 0L }
         while (isPlaying) {
-            delay(400L)
-            positionMs = mediaControllerProvider()?.currentPosition ?: 0L
+            delay(500L)
+            positionMs = try { mediaControllerProvider()?.currentPosition ?: 0L } catch (_: Throwable) { 0L }
         }
     }
 
@@ -236,8 +176,8 @@ private fun MiniPlayerProgressBar(
         progress = { progress },
         modifier = Modifier
             .fillMaxWidth()
-            .height(2.5.dp),
+            .height(2.dp),
         color = MaterialTheme.colorScheme.primary,
-        trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+        trackColor = MaterialTheme.colorScheme.outlineVariant
     )
 }

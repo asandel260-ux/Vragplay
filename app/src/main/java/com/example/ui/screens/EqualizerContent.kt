@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -52,7 +51,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.ui.EqualizerPreset
 import com.example.ui.MusicViewModel
-import com.example.ui.theme.MonoLabelSmall
+import com.example.ui.theme.TabularCaption
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -65,7 +64,7 @@ fun EqualizerContent(viewModel: MusicViewModel, onBack: () -> Unit) {
     val bandLevels = remember(bandLevelsList) {
         mutableStateListOf<Float>().apply { addAll(bandLevelsList) }
     }
-    val freqLabels = remember { listOf("60Hz", "230Hz", "910Hz", "3kHz", "14kHz") }
+    val freqLabels = remember { listOf("60 Hz", "230 Hz", "910 Hz", "3 kHz", "14 kHz") }
 
     Column(
         modifier = Modifier
@@ -94,15 +93,13 @@ fun EqualizerContent(viewModel: MusicViewModel, onBack: () -> Unit) {
             )
         )
 
-        // Interactive Frequency Response Curve Visualizer
+        // Response Curve Card
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            tonalElevation = 2.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(
@@ -111,8 +108,8 @@ fun EqualizerContent(viewModel: MusicViewModel, onBack: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (eqEnabled) "FREQUENCY RESPONSE · ${selectedPreset.uppercase()}" else "DSP BYPASSED",
-                        style = MonoLabelSmall,
+                        text = if (eqEnabled) selectedPreset else "Off",
+                        style = MaterialTheme.typography.titleMedium,
                         color = if (eqEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     TextButton(
@@ -125,22 +122,19 @@ fun EqualizerContent(viewModel: MusicViewModel, onBack: () -> Unit) {
                     }
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
 
                 val curveColor = if (eqEnabled) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
                 val gridColor = MaterialTheme.colorScheme.outlineVariant
 
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(120.dp)
+                        .height(110.dp)
                 ) {
                     val midY = size.height / 2f
-                    // Zero-dB center line + +/- 6dB guides
                     drawLine(gridColor, Offset(0f, midY), Offset(size.width, midY), strokeWidth = 1.dp.toPx())
-                    drawLine(gridColor.copy(alpha = 0.5f), Offset(0f, size.height * 0.25f), Offset(size.width, size.height * 0.25f), strokeWidth = 1.dp.toPx())
-                    drawLine(gridColor.copy(alpha = 0.5f), Offset(0f, size.height * 0.75f), Offset(size.width, size.height * 0.75f), strokeWidth = 1.dp.toPx())
 
                     val points = bandLevels.mapIndexed { idx, db ->
                         val x = if (bandLevels.size > 1) idx * (size.width / (bandLevels.size - 1)) else size.width / 2f
@@ -159,38 +153,33 @@ fun EqualizerContent(viewModel: MusicViewModel, onBack: () -> Unit) {
                                 cubicTo(cx, p0.y, cx, p1.y, p1.x, p1.y)
                             }
                         }
-
                         val fillPath = Path().apply {
                             addPath(linePath)
                             lineTo(points.last().x, size.height)
                             lineTo(points.first().x, size.height)
                             close()
                         }
-
                         drawPath(
                             path = fillPath,
-                            brush = Brush.verticalGradient(
-                                colors = listOf(curveColor.copy(alpha = 0.28f), Color.Transparent)
-                            )
+                            brush = Brush.verticalGradient(listOf(curveColor.copy(alpha = 0.22f), Color.Transparent))
                         )
                         drawPath(
                             path = linePath,
                             color = curveColor,
-                            style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                            style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
                         )
                     }
 
                     points.forEach { pt ->
-                        drawCircle(color = curveColor, radius = 5.dp.toPx(), center = pt)
+                        drawCircle(color = curveColor, radius = 4.dp.toPx(), center = pt)
                     }
                 }
             }
         }
 
         // Preset Chips
-        Spacer(modifier = Modifier.height(8.dp))
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(EqualizerPreset.entries) { preset ->
@@ -202,32 +191,29 @@ fun EqualizerContent(viewModel: MusicViewModel, onBack: () -> Unit) {
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = MaterialTheme.colorScheme.primary,
                         selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = eqEnabled,
+                        selected = selectedPreset == preset.label,
+                        borderColor = MaterialTheme.colorScheme.outlineVariant
                     )
                 )
             }
         }
 
-        // 5-Band Sliders Card
-        Spacer(modifier = Modifier.height(16.dp))
+        // 5-Band Sliders
+        Spacer(modifier = Modifier.height(8.dp))
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp),
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            tonalElevation = 1.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer
         ) {
             Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text(
-                    text = "5-Band Parametric Gain",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-
                 freqLabels.forEachIndexed { index, label ->
                     val currentDb = bandLevels.getOrElse(index) { 0f }
                     Row(
@@ -236,9 +222,9 @@ fun EqualizerContent(viewModel: MusicViewModel, onBack: () -> Unit) {
                     ) {
                         Text(
                             text = label,
-                            style = MonoLabelSmall,
+                            style = TabularCaption,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.width(54.dp)
+                            modifier = Modifier.width(50.dp)
                         )
                         Slider(
                             value = currentDb,
@@ -256,9 +242,9 @@ fun EqualizerContent(viewModel: MusicViewModel, onBack: () -> Unit) {
                             )
                         )
                         Text(
-                            text = "${if (currentDb > 0.4f) "+" else ""}${currentDb.toInt()}dB",
-                            style = MonoLabelSmall,
-                            color = MaterialTheme.colorScheme.primary,
+                            text = "${if (currentDb > 0.4f) "+" else ""}${currentDb.toInt()} dB",
+                            style = TabularCaption,
+                            color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.width(46.dp)
                         )
                     }
@@ -266,34 +252,28 @@ fun EqualizerContent(viewModel: MusicViewModel, onBack: () -> Unit) {
             }
         }
 
-        // Bass Boost Card
-        Spacer(modifier = Modifier.height(16.dp))
+        // Bass Boost
+        Spacer(modifier = Modifier.height(14.dp))
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp),
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            tonalElevation = 1.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer
         ) {
             Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "Low-End Bass Boost",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    Text("Bass Boost", style = MaterialTheme.typography.titleMedium)
                     Text(
                         text = "${bassBoost / 10}%",
-                        style = MonoLabelSmall,
+                        style = TabularCaption,
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
@@ -311,6 +291,6 @@ fun EqualizerContent(viewModel: MusicViewModel, onBack: () -> Unit) {
             }
         }
 
-        Spacer(modifier = Modifier.height(32.dp))
+        Spacer(modifier = Modifier.height(28.dp))
     }
 }
