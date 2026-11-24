@@ -53,10 +53,11 @@ import com.example.ui.components.HairlineProgressTrack
 import com.example.ui.components.TrackArtwork
 import com.example.ui.theme.FrostedGlassContainer
 import com.example.ui.theme.GlassLevel
+import com.example.ui.theme.LocalAlbumPalette
 import com.example.ui.theme.LocalGlassEnabled
 import com.example.ui.theme.LocalIsLightTheme
 import com.example.ui.theme.nativeHardwareBlur
-import com.example.ui.theme.rememberSongAmbientColor
+import com.example.util.DevicePerf
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -89,11 +90,7 @@ fun MiniPlayer(
         label = "mini_press_scale"
     )
 
-    val extracted = rememberSongAmbientColor(
-        song = song,
-        showCovers = showCovers,
-        fallback = MaterialTheme.colorScheme.primary
-    )
+    val extracted = LocalAlbumPalette.current.primary
     val baseSurface = MaterialTheme.colorScheme.surfaceContainerHigh
     val targetTint = if (glassEnabled) extracted else lerp(baseSurface, extracted, 0.24f)
     val animatedTint by animateColorAsState(
@@ -243,7 +240,7 @@ fun MiniPlayer(
             tintOverride = animatedTint,
             modifier = gestureModifier
         ) {
-            if (showCovers && song.albumArtUri != null) {
+            if (showCovers && DevicePerf.supportsNativeBlur && song.albumArtUri != null) {
                 TrackArtwork(
                     song = song,
                     showCovers = true,
@@ -287,8 +284,9 @@ private fun MiniPlayerProgressBar(
         val ctrlDur = try { controller?.duration ?: 0L } catch (_: Throwable) { 0L }
         if (ctrlDur > 0L) resolvedDuration = ctrlDur
 
+        val pollMs = DevicePerf.miniPlayerPollMs
         while (isPlaying) {
-            delay(450L)
+            delay(pollMs)
             val c = mediaControllerProvider()
             positionMs = try { c?.currentPosition ?: 0L } catch (_: Throwable) { 0L }
             val d = try { c?.duration ?: 0L } catch (_: Throwable) { 0L }

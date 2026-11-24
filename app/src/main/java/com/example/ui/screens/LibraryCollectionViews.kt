@@ -72,6 +72,7 @@ import com.example.ui.theme.TabularCaption
 import com.example.ui.theme.glassMenuContainerColor
 import com.example.ui.theme.liquidGlass
 import com.example.ui.theme.rememberSongAmbientColor
+import com.example.util.DevicePerf
 
 /**
  * Scrollable Editorial Library Header:
@@ -453,9 +454,12 @@ internal fun PlaylistListRow(
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(2.dp))
-            val totalDur = resolvedSongs.sumOf { it.duration }
+            val durationSummary = remember(resolvedSongs) {
+                val totalDur = resolvedSongs.sumOf { it.duration }
+                "${resolvedSongs.size} ${if (resolvedSongs.size == 1) "song" else "songs"} · ${formatDuration(totalDur)}"
+            }
             Text(
-                text = "${resolvedSongs.size} ${if (resolvedSongs.size == 1) "song" else "songs"} · ${formatDuration(totalDur)}",
+                text = durationSummary,
                 style = TabularCaption,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -690,14 +694,16 @@ internal fun GroupDetailHeader(
             modifier = Modifier.size(188.dp),
             contentAlignment = Alignment.Center
         ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(ambient.copy(alpha = 0.42f), Color.Transparent),
-                        center = Offset(size.width / 2f, size.height * 0.56f),
-                        radius = size.minDimension * 0.55f
+            if (!DevicePerf.isLowEnd) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(ambient.copy(alpha = 0.42f), Color.Transparent),
+                            center = Offset(size.width / 2f, size.height * 0.56f),
+                            radius = size.minDimension * 0.55f
+                        )
                     )
-                )
+                }
             }
             if (playlist != null && songs.size >= 4) {
                 ArtworkMosaic(

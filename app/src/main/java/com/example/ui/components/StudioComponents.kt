@@ -63,9 +63,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import coil.compose.SubcomposeAsyncImage
+import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.data.Song
+import com.example.data.formatDurationFast
 import com.example.data.formatFileSize
 import com.example.ui.screens.ActiveTrackBars
 import com.example.ui.theme.GlassLevel
@@ -75,14 +76,14 @@ import com.example.ui.theme.artworkToneForKey
 import com.example.ui.theme.glassMenuContainerColor
 import com.example.ui.theme.glassSheetContainerColor
 import com.example.ui.theme.liquidGlass
-import java.util.Locale
+import com.example.util.DevicePerf
 
 /**
- * Editorial, zero-bloat album artwork renderer:
- * - Real embedded album art decoded at exact target pixel dimensions (RGB_565 hardware bitmaps).
- * - Refined GPU-drawn vinyl-sleeve fallback (soft specular sheen + fine groove ring + glyph)
- *   when no cover art exists (0 KB bitmap RAM!).
- * - Delicate 0.5dp specular rim stroke so dark covers never dissolve invisibly into dark canvases.
+ * High-performance album artwork renderer:
+ * - Uses zero-subcomposition AsyncImage (eliminates Main-Thread SubcomposeLayout stalls on scroll!).
+ * - For list thumbnails (sizePx < 240), uses a single flat tonal surface + vector glyph fallback
+ *   with zero per-row Canvas/radialGradient overdraw.
+ * - Reserves specular vinyl-sleeve Canvas detail strictly for large hero artwork (sizePx >= 240).
  */
 @Composable
 fun TrackArtwork(
@@ -94,29 +95,49 @@ fun TrackArtwork(
     showRim: Boolean = true,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
     val artUri = if (showCovers) song?.albumArtUri else null
-    val fallbackKey = song?.album?.takeIf { it.isNotBlank() } ?: song?.title ?: "vrag"
+    val fallbackKey = song?.artworkKey ?: "vrag"
     val (topTone, bottomTone) = remember(fallbackKey) { artworkToneForKey(fallbackKey) }
+    val isHeroSize = sizePx >= 240
+    val drawRim = showRim && (isHeroSize || !DevicePerf.isLowEnd)
     val rimColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+
+    val bgModifier = if (isHeroSize && !DevicePerf.isLowEnd) {
+        val gradient = remember(topTone, bottomTone) {
+            Brush.linearGradient(
+                colors = listOf(topTone, bottomTone),
+                start = Offset.Zero,
+                end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)
+            )
+        }
+        Modifier.background(gradient)
+    } else {
+        Modifier.background(topTone)
+    }
 
     Box(
         modifier = modifier
             .clip(shape)
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(topTone, bottomTone),
-                    start = Offset.Zero,
-                    end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)
-                )
-            )
+            .then(bgModifier)
             .then(
-                if (showRim) Modifier.border(0.6.dp, rimColor, shape)
+                if (drawRim) Modifier.border(0.6.dp, rimColor, shape)
                 else Modifier
             ),
         contentAlignment = Alignment.Center
     ) {
+        if (isHeroSize && !DevicePerf.isLowEnd) {
+            VinylSleeveFallback(iconSize)
+        } else if (iconSize > 0.dp) {
+            Icon(
+                imageVector = Icons.Default.MusicNote,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.52f),
+                modifier = Modifier.size(iconSize)
+            )
+        }
+
         if (artUri != null) {
+            val context = LocalContext.current
             val request = remember(artUri, sizePx) {
                 ImageRequest.Builder(context)
                     .data(artUri)
@@ -124,16 +145,12 @@ fun TrackArtwork(
                     .crossfade(false)
                     .build()
             }
-            SubcomposeAsyncImage(
+            AsyncImage(
                 model = request,
                 contentDescription = song?.title ?: "Album cover",
                 modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-                loading = { VinylSleeveFallback(iconSize) },
-                error = { VinylSleeveFallback(iconSize) }
+                contentScale = ContentScale.Crop
             )
-        } else {
-            VinylSleeveFallback(iconSize)
         }
     }
 }
@@ -142,7 +159,6 @@ fun TrackArtwork(
 private fun VinylSleeveFallback(iconSize: Dp) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            // Subtle top-left studio light sheen
             drawRect(
                 brush = Brush.radialGradient(
                     colors = listOf(Color.White.copy(alpha = 0.14f), Color.Transparent),
@@ -150,19 +166,20 @@ private fun VinylSleeveFallback(iconSize: Dp) {
                     radius = size.minDimension * 0.85f
                 )
             )
-            // Delicate vinyl ring detail
             drawCircle(
                 color = Color.White.copy(alpha = 0.08f),
                 radius = size.minDimension * 0.34f,
                 style = Stroke(width = 1.dp.toPx())
             )
         }
-        Icon(
-            imageVector = Icons.Default.MusicNote,
-            contentDescription = null,
-            tint = Color.White.copy(alpha = 0.56f),
-            modifier = Modifier.size(iconSize)
-        )
+        if (iconSize > 0.dp) {
+            Icon(
+                imageVector = Icons.Default.MusicNote,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.56f),
+                modifier = Modifier.size(iconSize)
+            )
+        }
     }
 }
 
@@ -310,16 +327,15 @@ fun StudioSongRow(
     onRemoveFromPlaylist: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
     var menuExpanded by remember { mutableStateOf(false) }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
             .testTag("song_row_${song.id}")
-            .background(
-                if (isCurrentSong) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
-                else Color.Transparent
+            .then(
+                if (isCurrentSong) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
+                else Modifier
             )
             .clickable(onClick = onClick)
             .padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
@@ -329,16 +345,16 @@ fun StudioSongRow(
             TrackArtwork(
                 song = song,
                 showCovers = showCovers,
-                sizePx = 120,
+                sizePx = 112,
                 iconSize = 20.dp,
-                shape = RoundedCornerShape(9.dp),
+                shape = SongRowArtworkShape,
                 modifier = Modifier.fillMaxSize()
             )
             if (isCurrentSong) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .clip(RoundedCornerShape(9.dp))
+                        .clip(SongRowArtworkShape)
                         .background(Color.Black.copy(alpha = 0.52f)),
                     contentAlignment = Alignment.Center
                 ) {
@@ -389,7 +405,7 @@ fun StudioSongRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
                 )
                 Text(
-                    text = formatDuration(song.duration),
+                    text = song.durationFormatted,
                     style = TabularCaption,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
                 )
@@ -412,6 +428,7 @@ fun StudioSongRow(
             }
 
             if (menuExpanded) {
+                val context = LocalContext.current
                 DropdownMenu(
                     expanded = true,
                     onDismissRequest = { menuExpanded = false },
@@ -612,22 +629,18 @@ fun shareTrackIntent(context: Context, song: Song) {
     }
 }
 
-fun formatDuration(durationMs: Long): String {
-    val safeMs = durationMs.coerceAtLeast(0L)
-    val totalSeconds = safeMs / 1000L
-    val hours = totalSeconds / 3600L
-    val minutes = (totalSeconds % 3600L) / 60L
-    val seconds = totalSeconds % 60L
-    return if (hours > 0) {
-        String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
-    } else {
-        String.format(Locale.US, "%d:%02d", minutes, seconds)
-    }
-}
+private val SongRowArtworkShape = RoundedCornerShape(9.dp)
+
+fun formatDuration(durationMs: Long): String = formatDurationFast(durationMs)
 
 fun formatCountdown(remainingMs: Long): String {
-    val safeSec = (remainingMs / 1000L).coerceAtLeast(0L)
+    val safeSec = if (remainingMs > 0L) remainingMs / 1000L else 0L
     val mins = safeSec / 60L
     val secs = safeSec % 60L
-    return String.format(Locale.US, "%02d:%02d", mins, secs)
+    val sb = StringBuilder(5)
+    if (mins < 10L) sb.append('0')
+    sb.append(mins).append(':')
+    if (secs < 10L) sb.append('0')
+    sb.append(secs)
+    return sb.toString()
 }

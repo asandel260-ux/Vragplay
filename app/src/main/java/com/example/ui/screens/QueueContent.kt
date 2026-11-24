@@ -269,7 +269,7 @@ fun QueueContent(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         ActiveTrackBars(
-                                            isPlaying = isPlaying,
+                                            isPlaying = isCurrent && isPlaying,
                                             color = Color.White,
                                             modifier = Modifier.size(14.dp)
                                         )
@@ -289,7 +289,7 @@ fun QueueContent(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${song.artist} · ${formatDuration(song.duration)}",
+                                    text = "${song.artist} · ${song.durationFormatted}",
                                     style = TabularCaption,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,

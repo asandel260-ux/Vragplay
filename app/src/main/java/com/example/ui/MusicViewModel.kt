@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -24,6 +25,7 @@ import com.example.data.StatsRepository
 import com.example.service.PlaybackService
 import com.example.ui.theme.AccentCrimson
 import com.example.ui.theme.ThemeMode
+import com.example.util.DevicePerf
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.Dispatchers
@@ -66,6 +68,7 @@ private data class PendingPlayRequest(
     val shuffle: Boolean
 )
 
+@Stable
 class MusicViewModel(
     private val mediaRepository: MediaRepository,
     private val statsRepository: StatsRepository
@@ -169,7 +172,7 @@ class MusicViewModel(
     private val _showCovers = MutableStateFlow(true)
     val showCovers: StateFlow<Boolean> = _showCovers.asStateFlow()
 
-    private val _glassmorphismEnabled = MutableStateFlow(true)
+    private val _glassmorphismEnabled = MutableStateFlow(!DevicePerf.isLowEnd)
     val glassmorphismEnabled: StateFlow<Boolean> = _glassmorphismEnabled.asStateFlow()
 
     private val _pipEnabled = MutableStateFlow(false)
@@ -258,7 +261,7 @@ class MusicViewModel(
 
         _username.value = prefs.getString("profile_username", "My Music") ?: "My Music"
         _showCovers.value = prefs.getBoolean("settings_show_covers", true)
-        _glassmorphismEnabled.value = prefs.getBoolean("settings_glassmorphism", true)
+        _glassmorphismEnabled.value = prefs.getBoolean("settings_glassmorphism", !DevicePerf.isLowEnd)
         _pipEnabled.value = prefs.getBoolean("settings_pip", false)
         _themeMode.value = ThemeMode.fromKey(prefs.getString("theme_mode", ThemeMode.DARK_STUDIO.key))
 

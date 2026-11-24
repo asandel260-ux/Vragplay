@@ -74,6 +74,7 @@ import com.example.ui.theme.ThemeMode
 import com.example.ui.theme.contrastingOnColor
 import com.example.ui.theme.glassScreenBackground
 import com.example.ui.theme.liquidGlass
+import com.example.util.DevicePerf
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -202,7 +203,11 @@ fun SettingsContent(
                     SettingsDivider()
                     SettingsToggleRow(
                         title = "Liquid Glass",
-                        subtitle = "Frosted blur surfaces & dynamic album gradients",
+                        subtitle = if (DevicePerf.isLowEnd) {
+                            "Light translucent tint & album gradients (tuned for smooth speed)"
+                        } else {
+                            "Frosted blur surfaces & dynamic album gradients"
+                        },
                         checked = glassmorphismEnabled,
                         onCheckedChange = { viewModel.setGlassmorphismEnabled(it) },
                         testTag = "settings_glassmorphism_toggle"

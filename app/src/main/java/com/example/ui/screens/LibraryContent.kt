@@ -190,28 +190,21 @@ fun LibraryContent(
                     key = { "liked_${it.id}" },
                     contentType = { "song_row" }
                 ) { song ->
-                    Column(
-                        modifier = Modifier.animateItem(
-                            fadeInSpec = StudioMotion.listFadeInSpec,
-                            placementSpec = StudioMotion.listPlacementSpec,
-                            fadeOutSpec = StudioMotion.listFadeOutSpec
-                        )
-                    ) {
-                        StudioSongRow(
-                            song = song,
-                            isCurrentSong = currentSong?.id == song.id,
-                            isPlaying = isPlaying,
-                            isLiked = true,
-                            showCovers = showCovers,
-                            onClick = { onPlayFromList(song, songs, "Favorites", null) },
-                            onPlayNext = { viewModel.playNextInQueue(song) },
-                            onAddToQueue = { viewModel.addToQueue(song) },
-                            onToggleLike = { viewModel.toggleLike(song.id) },
-                            onAddToPlaylist = { viewModel.requestAddToPlaylist(song) },
-                            onShowInfo = { viewModel.showSongInfo(song) }
-                        )
-                        RowDivider()
-                    }
+                    val isCurrent = currentSong?.id == song.id
+                    StudioSongRow(
+                        song = song,
+                        isCurrentSong = isCurrent,
+                        isPlaying = isCurrent && isPlaying,
+                        isLiked = true,
+                        showCovers = showCovers,
+                        onClick = { onPlayFromList(song, songs, "Favorites", null) },
+                        onPlayNext = { viewModel.playNextInQueue(song) },
+                        onAddToQueue = { viewModel.addToQueue(song) },
+                        onToggleLike = { viewModel.toggleLike(song.id) },
+                        onAddToPlaylist = { viewModel.requestAddToPlaylist(song) },
+                        onShowInfo = { viewModel.showSongInfo(song) }
+                    )
+                    RowDivider()
                 }
             } else {
                 item(key = "liked_empty") {
@@ -288,31 +281,24 @@ fun LibraryContent(
                     key = { "group_${selectedGroupKey}_${it.id}" },
                     contentType = { "song_row" }
                 ) { song ->
-                    Column(
-                        modifier = Modifier.animateItem(
-                            fadeInSpec = StudioMotion.listFadeInSpec,
-                            placementSpec = StudioMotion.listPlacementSpec,
-                            fadeOutSpec = StudioMotion.listFadeOutSpec
-                        )
-                    ) {
-                        StudioSongRow(
-                            song = song,
-                            isCurrentSong = currentSong?.id == song.id,
-                            isPlaying = isPlaying,
-                            isLiked = song.id in likedSongs,
-                            showCovers = showCovers,
-                            onClick = { onPlayFromList(song, groupSongs, groupDisplayName, activePlaylist?.id) },
-                            onPlayNext = { viewModel.playNextInQueue(song) },
-                            onAddToQueue = { viewModel.addToQueue(song) },
-                            onToggleLike = { viewModel.toggleLike(song.id) },
-                            onAddToPlaylist = { viewModel.requestAddToPlaylist(song) },
-                            onShowInfo = { viewModel.showSongInfo(song) },
-                            onRemoveFromPlaylist = activePlaylist?.let { pl ->
-                                { viewModel.removeSongFromPlaylist(pl.id, song.id) }
-                            }
-                        )
-                        RowDivider()
-                    }
+                    val isCurrent = currentSong?.id == song.id
+                    StudioSongRow(
+                        song = song,
+                        isCurrentSong = isCurrent,
+                        isPlaying = isCurrent && isPlaying,
+                        isLiked = song.id in likedSongs,
+                        showCovers = showCovers,
+                        onClick = { onPlayFromList(song, groupSongs, groupDisplayName, activePlaylist?.id) },
+                        onPlayNext = { viewModel.playNextInQueue(song) },
+                        onAddToQueue = { viewModel.addToQueue(song) },
+                        onToggleLike = { viewModel.toggleLike(song.id) },
+                        onAddToPlaylist = { viewModel.requestAddToPlaylist(song) },
+                        onShowInfo = { viewModel.showSongInfo(song) },
+                        onRemoveFromPlaylist = activePlaylist?.let { pl ->
+                            { viewModel.removeSongFromPlaylist(pl.id, song.id) }
+                        }
+                    )
+                    RowDivider()
                 }
             }
         } else {
@@ -358,28 +344,21 @@ fun LibraryContent(
                         key = { "all_${it.id}" },
                         contentType = { "song_row" }
                     ) { song ->
-                        Column(
-                            modifier = Modifier.animateItem(
-                                fadeInSpec = StudioMotion.listFadeInSpec,
-                                placementSpec = StudioMotion.listPlacementSpec,
-                                fadeOutSpec = StudioMotion.listFadeOutSpec
-                            )
-                        ) {
-                            StudioSongRow(
-                                song = song,
-                                isCurrentSong = currentSong?.id == song.id,
-                                isPlaying = isPlaying,
-                                isLiked = song.id in likedSongs,
-                                showCovers = showCovers,
-                                onClick = { onPlayFromList(song, songs, "Library", null) },
-                                onPlayNext = { viewModel.playNextInQueue(song) },
-                                onAddToQueue = { viewModel.addToQueue(song) },
-                                onToggleLike = { viewModel.toggleLike(song.id) },
-                                onAddToPlaylist = { viewModel.requestAddToPlaylist(song) },
-                                onShowInfo = { viewModel.showSongInfo(song) }
-                            )
-                            RowDivider()
-                        }
+                        val isCurrent = currentSong?.id == song.id
+                        StudioSongRow(
+                            song = song,
+                            isCurrentSong = isCurrent,
+                            isPlaying = isCurrent && isPlaying,
+                            isLiked = song.id in likedSongs,
+                            showCovers = showCovers,
+                            onClick = { onPlayFromList(song, songs, "Library", null) },
+                            onPlayNext = { viewModel.playNextInQueue(song) },
+                            onAddToQueue = { viewModel.addToQueue(song) },
+                            onToggleLike = { viewModel.toggleLike(song.id) },
+                            onAddToPlaylist = { viewModel.requestAddToPlaylist(song) },
+                            onShowInfo = { viewModel.showSongInfo(song) }
+                        )
+                        RowDivider()
                     }
                 }
 
@@ -432,32 +411,24 @@ fun LibraryContent(
                             val resolvedSongs = remember(playlist.songIds, songs) {
                                 viewModel.resolvePlaylistSongs(playlist)
                             }
-                            Column(
-                                modifier = Modifier.animateItem(
-                                    fadeInSpec = StudioMotion.listFadeInSpec,
-                                    placementSpec = StudioMotion.listPlacementSpec,
-                                    fadeOutSpec = StudioMotion.listFadeOutSpec
-                                )
-                            ) {
-                                PlaylistListRow(
-                                    playlist = playlist,
-                                    resolvedSongs = resolvedSongs,
-                                    showCovers = showCovers,
-                                    onClick = { selectedGroupKey = playlist.id },
-                                    onPlaySequential = {
-                                        viewModel.playPlaylistSequential(playlist.id)
-                                        if (resolvedSongs.isNotEmpty()) onNavigateToPlayer()
-                                    },
-                                    onPlayRandom = {
-                                        viewModel.playPlaylistRandom(playlist.id)
-                                        if (resolvedSongs.isNotEmpty()) onNavigateToPlayer()
-                                    },
-                                    onAddToQueue = { viewModel.addListToQueue(resolvedSongs, playlist.name) },
-                                    onRename = { playlistToRename = playlist },
-                                    onDelete = { playlistToDelete = playlist }
-                                )
-                                RowDivider()
-                            }
+                            PlaylistListRow(
+                                playlist = playlist,
+                                resolvedSongs = resolvedSongs,
+                                showCovers = showCovers,
+                                onClick = { selectedGroupKey = playlist.id },
+                                onPlaySequential = {
+                                    viewModel.playPlaylistSequential(playlist.id)
+                                    if (resolvedSongs.isNotEmpty()) onNavigateToPlayer()
+                                },
+                                onPlayRandom = {
+                                    viewModel.playPlaylistRandom(playlist.id)
+                                    if (resolvedSongs.isNotEmpty()) onNavigateToPlayer()
+                                },
+                                onAddToQueue = { viewModel.addListToQueue(resolvedSongs, playlist.name) },
+                                onRename = { playlistToRename = playlist },
+                                onDelete = { playlistToDelete = playlist }
+                            )
+                            RowDivider()
                         }
                     }
                 }
@@ -465,17 +436,13 @@ fun LibraryContent(
                 2 -> { // Albums — True 2-Column Visual Album Grid!
                     items(
                         items = albumPairs,
-                        key = { pair -> "album_pair_${pair.first().first}" }
+                        key = { pair -> "album_pair_${pair.first().first}" },
+                        contentType = { "album_pair" }
                     ) { pair ->
                         AlbumGridPairRow(
                             pair = pair,
                             showCovers = showCovers,
-                            onAlbumClick = { selectedGroupKey = it },
-                            modifier = Modifier.animateItem(
-                                fadeInSpec = StudioMotion.listFadeInSpec,
-                                placementSpec = StudioMotion.listPlacementSpec,
-                                fadeOutSpec = StudioMotion.listFadeOutSpec
-                            )
+                            onAlbumClick = { selectedGroupKey = it }
                         )
                     }
                 }
@@ -516,28 +483,21 @@ fun LibraryContent(
                             key = { "fav_${it.id}" },
                             contentType = { "song_row" }
                         ) { song ->
-                            Column(
-                                modifier = Modifier.animateItem(
-                                    fadeInSpec = StudioMotion.listFadeInSpec,
-                                    placementSpec = StudioMotion.listPlacementSpec,
-                                    fadeOutSpec = StudioMotion.listFadeOutSpec
-                                )
-                            ) {
-                                StudioSongRow(
-                                    song = song,
-                                    isCurrentSong = currentSong?.id == song.id,
-                                    isPlaying = isPlaying,
-                                    isLiked = true,
-                                    showCovers = showCovers,
-                                    onClick = { onPlayFromList(song, favSongs, "Favorites", null) },
-                                    onPlayNext = { viewModel.playNextInQueue(song) },
-                                    onAddToQueue = { viewModel.addToQueue(song) },
-                                    onToggleLike = { viewModel.toggleLike(song.id) },
-                                    onAddToPlaylist = { viewModel.requestAddToPlaylist(song) },
-                                    onShowInfo = { viewModel.showSongInfo(song) }
-                                )
-                                RowDivider()
-                            }
+                            val isCurrent = currentSong?.id == song.id
+                            StudioSongRow(
+                                song = song,
+                                isCurrentSong = isCurrent,
+                                isPlaying = isCurrent && isPlaying,
+                                isLiked = true,
+                                showCovers = showCovers,
+                                onClick = { onPlayFromList(song, favSongs, "Favorites", null) },
+                                onPlayNext = { viewModel.playNextInQueue(song) },
+                                onAddToQueue = { viewModel.addToQueue(song) },
+                                onToggleLike = { viewModel.toggleLike(song.id) },
+                                onAddToPlaylist = { viewModel.requestAddToPlaylist(song) },
+                                onShowInfo = { viewModel.showSongInfo(song) }
+                            )
+                            RowDivider()
                         }
                     }
                 }

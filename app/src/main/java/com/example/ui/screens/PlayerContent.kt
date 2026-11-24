@@ -97,7 +97,7 @@ import com.example.ui.theme.LocalIsLightTheme
 import com.example.ui.theme.TabularCaption
 import com.example.ui.theme.liquidGlass
 import com.example.ui.theme.nativeHardwareBlur
-import com.example.ui.theme.rememberSongAlbumPalette
+import com.example.util.DevicePerf
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -162,12 +162,8 @@ fun PlayerContent(
     val glassEnabled = LocalGlassEnabled.current
     val isLight = LocalIsLightTheme.current
 
-    // Dynamic tri-tone ambient chromatic extraction from the actual album art
-    val palette = rememberSongAlbumPalette(
-        song = song,
-        showCovers = showCovers,
-        fallback = MaterialTheme.colorScheme.primary
-    )
+    // Reuse shared tri-tone album palette computed once at root (zero duplicate bitmap decode)
+    val palette = LocalAlbumPalette.current
     val ambientColor by animateColorAsState(
         targetValue = palette.primary,
         animationSpec = tween(560, easing = StudioMotion.STANDARD_CUBIC),
@@ -260,8 +256,8 @@ fun PlayerContent(
                 )
             }
     ) {
-        // Hardware-accelerated frosted album-art atmospheric veil for fluid Apple Music depth
-        if (glassEnabled) {
+        // Hardware-accelerated frosted album-art atmospheric veil strictly on capable API 31+ GPUs
+        if (glassEnabled && DevicePerf.supportsNativeBlur) {
             if (showCovers && song?.albumArtUri != null) {
                 TrackArtwork(
                     song = song,
@@ -402,29 +398,31 @@ fun PlayerContent(
                     .aspectRatio(1f),
                 contentAlignment = Alignment.Center
             ) {
-                // Soft chromatic halo directly behind cover (GPU RenderNode layer)
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            val expand = sheetExpand.value
-                            val combined = artScale * (0.88f + 0.12f * expand) * 1.12f
-                            scaleX = combined
-                            scaleY = combined
-                            alpha = (if (isPlaying) 0.52f else 0.28f) * expand
-                        }
-                ) {
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                ambientColor.copy(alpha = 0.55f),
-                                ambientColor.copy(alpha = 0.14f),
-                                Color.Transparent
-                            ),
-                            center = Offset(size.width / 2f, size.height * 0.54f),
-                            radius = size.minDimension * 0.56f
+                // Soft chromatic halo directly behind cover (skipped on low-end GPUs to save fill-rate)
+                if (!DevicePerf.isLowEnd) {
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                val expand = sheetExpand.value
+                                val combined = artScale * (0.88f + 0.12f * expand) * 1.12f
+                                scaleX = combined
+                                scaleY = combined
+                                alpha = (if (isPlaying) 0.52f else 0.28f) * expand
+                            }
+                    ) {
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    ambientColor.copy(alpha = 0.55f),
+                                    ambientColor.copy(alpha = 0.14f),
+                                    Color.Transparent
+                                ),
+                                center = Offset(size.width / 2f, size.height * 0.54f),
+                                radius = size.minDimension * 0.56f
+                            )
                         )
-                    )
+                    }
                 }
 
                 Box(
@@ -910,8 +908,9 @@ private fun PlayerSeekSection(
         val ctrlDur = try { c?.duration ?: 0L } catch (_: Throwable) { 0L }
         if (ctrlDur > 0L) resolvedDuration = ctrlDur
 
+        val pollMs = DevicePerf.scrubberPollMs
         while (isPlaying) {
-            delay(250L)
+            delay(pollMs)
             if (!isDragging) {
                 val controller = mediaControllerProvider()
                 positionMs = try { controller?.currentPosition ?: 0L } catch (_: Throwable) { 0L }

@@ -66,10 +66,10 @@ import com.example.ui.theme.AccentEmerald
 import com.example.ui.theme.AccentViolet
 import com.example.ui.theme.FrostedGlassContainer
 import com.example.ui.theme.GlassLevel
+import com.example.ui.theme.LocalAlbumPalette
 import com.example.ui.theme.LocalGlassEnabled
 import com.example.ui.theme.glassScreenBackground
 import com.example.ui.theme.liquidGlass
-import com.example.ui.theme.rememberSongAmbientColor
 import java.util.Calendar
 
 @Composable
@@ -110,11 +110,7 @@ fun HomeContent(
     }
 
     val heroSong = currentSong ?: recentSongs.firstOrNull() ?: songs.firstOrNull()
-    val rawHeroAmbient = rememberSongAmbientColor(
-        song = heroSong,
-        showCovers = showCovers,
-        fallback = MaterialTheme.colorScheme.primary
-    )
+    val rawHeroAmbient = LocalAlbumPalette.current.primary
     val heroAmbient by animateColorAsState(
         targetValue = rawHeroAmbient,
         animationSpec = StudioMotion.fluidCoverSpec(480),
@@ -440,32 +436,25 @@ fun HomeContent(
                 key = { "home_song_${it.id}" },
                 contentType = { "song_row" }
             ) { song ->
-                Column(
-                    modifier = Modifier.animateItem(
-                        fadeInSpec = StudioMotion.listFadeInSpec,
-                        placementSpec = StudioMotion.listPlacementSpec,
-                        fadeOutSpec = StudioMotion.listFadeOutSpec
-                    )
-                ) {
-                    StudioSongRow(
-                        song = song,
-                        isCurrentSong = currentSong?.id == song.id,
-                        isPlaying = isPlaying,
-                        isLiked = song.id in likedSongs,
-                        showCovers = showCovers,
-                        onClick = { onSongClick(song, featuredSongs, "Library") },
-                        onPlayNext = { viewModel.playNextInQueue(song) },
-                        onAddToQueue = { viewModel.addToQueue(song) },
-                        onToggleLike = { viewModel.toggleLike(song.id) },
-                        onAddToPlaylist = { viewModel.requestAddToPlaylist(song) },
-                        onShowInfo = { viewModel.showSongInfo(song) }
-                    )
-                    HorizontalDivider(
-                        modifier = Modifier.padding(start = 84.dp, end = 20.dp),
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant
-                    )
-                }
+                val isCurrent = currentSong?.id == song.id
+                StudioSongRow(
+                    song = song,
+                    isCurrentSong = isCurrent,
+                    isPlaying = isCurrent && isPlaying,
+                    isLiked = song.id in likedSongs,
+                    showCovers = showCovers,
+                    onClick = { onSongClick(song, featuredSongs, "Library") },
+                    onPlayNext = { viewModel.playNextInQueue(song) },
+                    onAddToQueue = { viewModel.addToQueue(song) },
+                    onToggleLike = { viewModel.toggleLike(song.id) },
+                    onAddToPlaylist = { viewModel.requestAddToPlaylist(song) },
+                    onShowInfo = { viewModel.showSongInfo(song) }
+                )
+                HorizontalDivider(
+                    modifier = Modifier.padding(start = 84.dp, end = 20.dp),
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant
+                )
             }
         }
     }

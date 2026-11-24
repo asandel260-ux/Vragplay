@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.IntOffset
+import com.example.util.DevicePerf
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
@@ -97,44 +98,49 @@ fun Modifier.gpuScrollHeader(
     headerIndex: Int = 0,
     parallaxFactor: Float = 0.28f,
     fadeDistancePx: Float = 360f
-): Modifier = this.graphicsLayer {
-    val firstIdx = listState.firstVisibleItemIndex
-    val scrollPx = when {
-        firstIdx > headerIndex -> fadeDistancePx
-        firstIdx == headerIndex -> listState.firstVisibleItemScrollOffset.toFloat()
-        else -> 0f
-    }
-    val rawProgress = (scrollPx / fadeDistancePx).coerceIn(0f, 1f)
-    val eased = StudioMotion.STANDARD_CUBIC.transform(rawProgress)
+): Modifier {
+    if (DevicePerf.isLowEnd) return this
+    return this.graphicsLayer {
+        val firstIdx = listState.firstVisibleItemIndex
+        val scrollPx = when {
+            firstIdx > headerIndex -> fadeDistancePx
+            firstIdx == headerIndex -> listState.firstVisibleItemScrollOffset.toFloat()
+            else -> 0f
+        }
+        val rawProgress = (scrollPx / fadeDistancePx).coerceIn(0f, 1f)
+        val eased = StudioMotion.STANDARD_CUBIC.transform(rawProgress)
 
-    translationY = scrollPx * parallaxFactor
-    val scale = 1f - (eased * 0.05f)
-    scaleX = scale
-    scaleY = scale
-    alpha = (1f - eased * 0.85f).coerceIn(0.15f, 1f)
-    transformOrigin = TransformOrigin(0.5f, 0.35f)
+        translationY = scrollPx * parallaxFactor
+        val scale = 1f - (eased * 0.05f)
+        scaleX = scale
+        scaleY = scale
+        alpha = (1f - eased * 0.85f).coerceIn(0.15f, 1f)
+        transformOrigin = TransformOrigin(0.5f, 0.35f)
+    }
 }
 
 /**
  * Hardware-accelerated focal scale for horizontal album shelves (Recently Played).
- * Reads LazyListState.layoutInfo ONLY inside graphicsLayer (Draw phase — zero recomposition)
- * so cards subtly settle in depth as they glide toward the viewport edge.
+ * Automatically bypassed on low-end GPUs to eliminate per-card layoutInfo scans during scroll.
  */
 fun Modifier.gpuShelfCardMotion(
     listState: LazyListState,
     itemKey: Any
-): Modifier = this.graphicsLayer {
-    val info = listState.layoutInfo
-    val item = info.visibleItemsInfo.firstOrNull { it.key == itemKey }
-    if (item != null && info.viewportSize.width > 0) {
-        val viewportEnd = info.viewportEndOffset.toFloat()
-        val itemCenter = item.offset + item.size * 0.5f
-        val edgeFraction = ((itemCenter - viewportEnd * 0.78f) / (viewportEnd * 0.35f)).coerceIn(0f, 1f)
-        val eased = StudioMotion.STANDARD_CUBIC.transform(edgeFraction)
-        val scale = 1f - eased * 0.045f
-        scaleX = scale
-        scaleY = scale
-        alpha = 1f - eased * 0.16f
+): Modifier {
+    if (DevicePerf.isLowEnd) return this
+    return this.graphicsLayer {
+        val info = listState.layoutInfo
+        val item = info.visibleItemsInfo.firstOrNull { it.key == itemKey }
+        if (item != null && info.viewportSize.width > 0) {
+            val viewportEnd = info.viewportEndOffset.toFloat()
+            val itemCenter = item.offset + item.size * 0.5f
+            val edgeFraction = ((itemCenter - viewportEnd * 0.78f) / (viewportEnd * 0.35f)).coerceIn(0f, 1f)
+            val eased = StudioMotion.STANDARD_CUBIC.transform(edgeFraction)
+            val scale = 1f - eased * 0.045f
+            scaleX = scale
+            scaleY = scale
+            alpha = 1f - eased * 0.16f
+        }
     }
 }
 
@@ -183,7 +189,9 @@ fun ActiveTrackBars(
     color: Color = MaterialTheme.colorScheme.primary,
     modifier: Modifier = Modifier
 ) {
-    val phase = if (isPlaying) {
+    // Avoid continuous 60fps Canvas invalidation inside scrolling lists on low-end GPUs
+    val animateBars = isPlaying && !DevicePerf.isLowEnd
+    val phase = if (animateBars) {
         val transition = rememberInfiniteTransition(label = "bars")
         val value by transition.animateFloat(
             initialValue = 0f,
@@ -205,8 +213,14 @@ fun ActiveTrackBars(
         val barW = (size.width - gap * (barCount - 1)) / barCount
         val corner = CornerRadius(barW / 2f, barW / 2f)
         for (i in 0 until barCount) {
-            val frac = if (isPlaying) {
+            val frac = if (animateBars) {
                 (0.28f + 0.70f * abs(sin(phase + i * 1.1f))).coerceIn(0.22f, 1f)
+            } else if (isPlaying) {
+                when (i) {
+                    0 -> 0.58f
+                    1 -> 0.96f
+                    else -> 0.74f
+                }
             } else {
                 when (i) {
                     0 -> 0.42f
