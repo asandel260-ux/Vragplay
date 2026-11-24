@@ -37,24 +37,28 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Create debug signing key
+      - name: Create release signing key
         run: >-
           keytool -genkeypair -v
-          -keystore debug.keystore
-          -storepass android
-          -alias androiddebugkey
-          -keypass android
+          -keystore my-upload-key.jks
+          -storepass androidrelease
+          -alias upload
+          -keypass androidrelease
           -keyalg RSA
           -keysize 2048
           -validity 10000
-          -dname "CN=Android Debug,O=Android,C=US"
+          -dname "CN=VragPlayer,O=Vrag,C=US"
 
-      - name: Build debug APK
-        run: gradle :app:assembleDebug --no-daemon
+      - name: Build release APK
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+          STORE_PASSWORD: androidrelease
+          KEY_PASSWORD: androidrelease
+        run: gradle :app:assembleRelease --no-daemon
 
-      - name: Upload debug APK
+      - name: Upload release APK
         uses: actions/upload-artifact@v4
         with:
-          name: vragplay-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: vragplay-release-apk
+          path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
