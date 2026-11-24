@@ -4,127 +4,143 @@ import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontSynthesis
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
-val VragSansFontFamily = FontFamily(
-    Font(R.font.plus_jakarta_sans, FontWeight.Normal),
-    Font(R.font.plus_jakarta_sans, FontWeight.Medium),
-    Font(R.font.plus_jakarta_sans, FontWeight.SemiBold),
-    Font(R.font.plus_jakarta_sans, FontWeight.Bold)
+/**
+ * IMPORTANT: Bundled Google Fonts via font-util are static 400-weight TTFs.
+ * Declaring ONLY FontWeight.Normal inside each FontFamily enables Android's Skia
+ * FontSynthesis.All to render genuine Bold and SemiBold weight hierarchy instead of
+ * forcing every heading to flat 400 Regular!
+ */
+val DisplayFontFamily = FontFamily(
+    Font(R.font.plus_jakarta_sans, FontWeight.Normal)
+)
+
+val BodyFontFamily = FontFamily(
+    Font(R.font.inter, FontWeight.Normal)
 )
 
 /**
- * Clean humanist tabular numeral styles for timestamps and counters — zero monospace font!
+ * Humanist tabular lining numerals for playback timestamps, counters, and metrics.
  */
 val TabularCaption = TextStyle(
-    fontFamily = VragSansFontFamily,
+    fontFamily = BodyFontFamily,
     fontWeight = FontWeight.Medium,
     fontSize = 12.sp,
     lineHeight = 16.sp,
+    letterSpacing = 0.1.sp,
     fontFeatureSettings = "tnum"
 )
 
 val TabularDisplay = TextStyle(
-    fontFamily = VragSansFontFamily,
+    fontFamily = DisplayFontFamily,
     fontWeight = FontWeight.Bold,
-    fontSize = 28.sp,
-    lineHeight = 34.sp,
-    letterSpacing = (-0.5).sp,
+    fontSize = 30.sp,
+    lineHeight = 36.sp,
+    letterSpacing = (-0.7).sp,
     fontFeatureSettings = "tnum"
 )
 
+/**
+ * Major Third (~1.25) modular typographic scale pairing Plus Jakarta Sans (editorial display)
+ * with Inter (Swiss Neo-Grotesque UI body & metadata).
+ */
 val VragTypography = Typography(
     displayLarge = TextStyle(
-        fontFamily = VragSansFontFamily,
+        fontFamily = DisplayFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 36.sp,
         lineHeight = 42.sp,
-        letterSpacing = (-0.8).sp
+        letterSpacing = (-1.0).sp
     ),
     displaySmall = TextStyle(
-        fontFamily = VragSansFontFamily,
+        fontFamily = DisplayFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 30.sp,
         lineHeight = 36.sp,
-        letterSpacing = (-0.6).sp
+        letterSpacing = (-0.8).sp
     ),
     headlineLarge = TextStyle(
-        fontFamily = VragSansFontFamily,
+        fontFamily = DisplayFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 28.sp,
-        lineHeight = 34.sp,
-        letterSpacing = (-0.5).sp
+        fontSize = 30.sp,
+        lineHeight = 36.sp,
+        letterSpacing = (-0.8).sp
     ),
     headlineMedium = TextStyle(
-        fontFamily = VragSansFontFamily,
+        fontFamily = DisplayFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 22.sp,
-        lineHeight = 28.sp,
-        letterSpacing = (-0.3).sp
+        fontSize = 23.sp,
+        lineHeight = 29.sp,
+        letterSpacing = (-0.45).sp
     ),
     headlineSmall = TextStyle(
-        fontFamily = VragSansFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 19.sp,
-        lineHeight = 25.sp,
-        letterSpacing = (-0.2).sp
+        fontFamily = DisplayFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 20.sp,
+        lineHeight = 26.sp,
+        letterSpacing = (-0.3).sp
     ),
     titleLarge = TextStyle(
-        fontFamily = VragSansFontFamily,
-        fontWeight = FontWeight.SemiBold,
+        fontFamily = DisplayFontFamily,
+        fontWeight = FontWeight.Bold,
         fontSize = 19.sp,
         lineHeight = 24.sp,
-        letterSpacing = (-0.15).sp
+        letterSpacing = (-0.25).sp
     ),
     titleMedium = TextStyle(
-        fontFamily = VragSansFontFamily,
-        fontWeight = FontWeight.SemiBold,
+        fontFamily = DisplayFontFamily,
+        fontWeight = FontWeight.Bold,
         fontSize = 16.sp,
-        lineHeight = 22.sp
+        lineHeight = 22.sp,
+        letterSpacing = (-0.15).sp
     ),
     titleSmall = TextStyle(
-        fontFamily = VragSansFontFamily,
-        fontWeight = FontWeight.Medium,
+        fontFamily = BodyFontFamily,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 15.sp,
-        lineHeight = 20.sp
+        lineHeight = 20.sp,
+        letterSpacing = (-0.1).sp
     ),
     bodyLarge = TextStyle(
-        fontFamily = VragSansFontFamily,
+        fontFamily = BodyFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 15.sp,
         lineHeight = 22.sp
     ),
     bodyMedium = TextStyle(
-        fontFamily = VragSansFontFamily,
+        fontFamily = BodyFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
         lineHeight = 20.sp
     ),
     bodySmall = TextStyle(
-        fontFamily = VragSansFontFamily,
+        fontFamily = BodyFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 13.sp,
         lineHeight = 18.sp
     ),
     labelLarge = TextStyle(
-        fontFamily = VragSansFontFamily,
+        fontFamily = BodyFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 14.sp,
         lineHeight = 18.sp
     ),
     labelMedium = TextStyle(
-        fontFamily = VragSansFontFamily,
+        fontFamily = BodyFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         lineHeight = 16.sp
     ),
     labelSmall = TextStyle(
-        fontFamily = VragSansFontFamily,
+        fontFamily = BodyFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
-        lineHeight = 14.sp
+        lineHeight = 14.sp,
+        letterSpacing = 0.1.sp
     )
 )
 

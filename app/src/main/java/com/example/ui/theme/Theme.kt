@@ -20,9 +20,9 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
 enum class ThemeMode(val key: String, val label: String) {
-    DARK_STUDIO("dark_studio", "Dark"),
-    OLED_BLACK("oled_black", "AMOLED Black"),
-    LIGHT_STUDIO("light_studio", "Light"),
+    DARK_STUDIO("dark_studio", "Obsidian"),
+    OLED_BLACK("oled_black", "AMOLED"),
+    LIGHT_STUDIO("light_studio", "Paper"),
     SYSTEM_DYNAMIC("system_dynamic", "System");
 
     companion object {
@@ -35,14 +35,14 @@ private fun buildDarkScheme(accent: Color, oledBlack: Boolean): ColorScheme {
     val surface = if (oledBlack) OledSurface else DarkSurface
     val surfaceHigh = if (oledBlack) OledSurfaceHigh else DarkSurfaceHigh
     val surfaceHighest = if (oledBlack) OledSurfaceHighest else DarkSurfaceHighest
-    val primaryContainer = lerp(surfaceHigh, accent, 0.20f)
+    val primaryContainer = lerp(surfaceHigh, accent, 0.22f)
 
     return darkColorScheme(
         primary = accent,
         onPrimary = accent.contrastingOnColor(),
         primaryContainer = primaryContainer,
         onPrimaryContainer = DarkTextPrimary,
-        secondary = lerp(accent, Color.White, 0.35f),
+        secondary = lerp(accent, Color.White, 0.32f),
         onSecondary = Color(0xFF111116),
         secondaryContainer = surfaceHigh,
         onSecondaryContainer = DarkTextPrimary,
@@ -58,7 +58,7 @@ private fun buildDarkScheme(accent: Color, oledBlack: Boolean): ColorScheme {
         surfaceContainerLow = surface,
         surfaceContainer = surfaceHigh,
         surfaceContainerHigh = surfaceHighest,
-        surfaceContainerHighest = lerp(surfaceHighest, Color.White, 0.06f),
+        surfaceContainerHighest = lerp(surfaceHighest, Color.White, 0.07f),
         surfaceTint = Color.Transparent,
         outline = DarkOutline,
         outlineVariant = DarkOutlineSubtle,
@@ -68,7 +68,7 @@ private fun buildDarkScheme(accent: Color, oledBlack: Boolean): ColorScheme {
 }
 
 private fun buildLightScheme(accent: Color): ColorScheme {
-    val resolvedAccent = if (accent.relativeLuminanceFast() > 0.72f) Color(0xFF18181B) else accent
+    val resolvedAccent = if (accent.relativeLuminanceAccurate() > 0.72f) Color(0xFF18181B) else accent
     val primaryContainer = lerp(LightSurface, resolvedAccent, 0.14f)
 
     return lightColorScheme(
@@ -105,6 +105,8 @@ private fun buildLightScheme(accent: Color): ColorScheme {
 fun VragTheme(
     themeMode: ThemeMode = ThemeMode.DARK_STUDIO,
     accentColor: Color = AccentCrimson,
+    glassmorphismEnabled: Boolean = true,
+    albumPalette: AlbumPalette = remember(accentColor) { AlbumColorExtractor.fallbackPalette(accentColor) },
     content: @Composable () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -146,7 +148,10 @@ fun VragTheme(
 
     CompositionLocalProvider(
         LocalVragSpacing provides VragSpacing(),
-        LocalVragElevation provides VragElevation()
+        LocalVragElevation provides VragElevation(),
+        LocalGlassEnabled provides glassmorphismEnabled,
+        LocalIsLightTheme provides isLightAppearance,
+        LocalAlbumPalette provides albumPalette
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
@@ -161,7 +166,13 @@ fun VragTheme(
 fun MyApplicationTheme(
     themeMode: ThemeMode = ThemeMode.DARK_STUDIO,
     accentColor: Color = AccentCrimson,
+    glassmorphismEnabled: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    VragTheme(themeMode = themeMode, accentColor = accentColor, content = content)
+    VragTheme(
+        themeMode = themeMode,
+        accentColor = accentColor,
+        glassmorphismEnabled = glassmorphismEnabled,
+        content = content
+    )
 }

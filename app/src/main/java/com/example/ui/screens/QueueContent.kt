@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -27,9 +28,9 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -55,6 +56,12 @@ import androidx.compose.ui.unit.dp
 import com.example.data.Song
 import com.example.ui.components.TrackArtwork
 import com.example.ui.components.formatDuration
+import com.example.ui.theme.GlassAlertDialog
+import com.example.ui.theme.GlassLevel
+import com.example.ui.theme.LocalGlassEnabled
+import com.example.ui.theme.TabularCaption
+import com.example.ui.theme.glassScreenBackground
+import com.example.ui.theme.liquidGlass
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -73,10 +80,20 @@ fun QueueContent(
 ) {
     var showSaveDialog by remember { mutableStateOf(false) }
 
+    // Deduplicated stable keys so animateItem() glides smoothly when reordering even duplicate tracks
+    val rowKeys = remember(songs) {
+        val counts = HashMap<Long, Int>()
+        songs.map { song ->
+            val occ = counts.getOrDefault(song.id, 0)
+            counts[song.id] = occ + 1
+            "${song.id}_$occ"
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(glassScreenBackground())
     ) {
         CenterAlignedTopAppBar(
             title = {
@@ -84,7 +101,7 @@ fun QueueContent(
                     Text("Up Next", style = MaterialTheme.typography.titleLarge)
                     Text(
                         text = "$queueSource · ${songs.size}",
-                        style = MaterialTheme.typography.labelMedium,
+                        style = TabularCaption,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -97,41 +114,93 @@ fun QueueContent(
                 }
             },
             colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
-                containerColor = MaterialTheme.colorScheme.background
+                containerColor = glassScreenBackground()
             )
         )
 
         if (songs.isNotEmpty()) {
+            val glassEnabled = LocalGlassEnabled.current
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                FilledTonalButton(
-                    onClick = { showSaveDialog = true },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(42.dp)
-                        .testTag("queue_save_playlist"),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Save Playlist")
-                }
-                FilledTonalButton(
-                    onClick = onClearUpcoming,
-                    enabled = songs.size > 1,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(42.dp)
-                        .testTag("queue_clear_upcoming"),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(Icons.Default.ClearAll, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Clear")
+                if (glassEnabled) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(42.dp)
+                            .liquidGlass(shape = CircleShape, level = GlassLevel.Card)
+                            .clickable { showSaveDialog = true }
+                            .testTag("queue_save_playlist"),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.PlaylistAdd,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Save Playlist", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(42.dp)
+                            .liquidGlass(shape = CircleShape, level = GlassLevel.Card)
+                            .clickable(enabled = songs.size > 1, onClick = onClearUpcoming)
+                            .testTag("queue_clear_upcoming"),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val clearTint = if (songs.size > 1) MaterialTheme.colorScheme.onSurface
+                        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                        Icon(
+                            Icons.Default.ClearAll,
+                            contentDescription = null,
+                            tint = clearTint,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Clear", fontWeight = FontWeight.SemiBold, color = clearTint)
+                    }
+                } else {
+                    Button(
+                        onClick = { showSaveDialog = true },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(42.dp)
+                            .testTag("queue_save_playlist"),
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        )
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Save Playlist", fontWeight = FontWeight.SemiBold)
+                    }
+                    Button(
+                        onClick = onClearUpcoming,
+                        enabled = songs.size > 1,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(42.dp)
+                            .testTag("queue_clear_upcoming"),
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        )
+                    ) {
+                        Icon(Icons.Default.ClearAll, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Clear", fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
         }
@@ -156,114 +225,122 @@ fun QueueContent(
             }
         } else {
             LazyColumn(
-                contentPadding = PaddingValues(bottom = 24.dp),
+                contentPadding = PaddingValues(bottom = 28.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
                 itemsIndexed(
                     items = songs,
-                    key = { index, song -> "${song.id}_$index" }
+                    key = { index, _ -> rowKeys[index] }
                 ) { index, song ->
                     val isCurrent = song.id == currentSong?.id
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                if (isCurrent) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
-                                else Color.Transparent
-                            )
-                            .clickable { onSongClick(index, song) }
-                            .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Column(
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = StudioMotion.listFadeInSpec,
+                            placementSpec = StudioMotion.listPlacementSpec,
+                            fadeOutSpec = StudioMotion.listFadeOutSpec
+                        )
                     ) {
-                        Box(modifier = Modifier.size(44.dp)) {
-                            TrackArtwork(
-                                song = song,
-                                showCovers = showCovers,
-                                sizePx = 96,
-                                iconSize = 18.dp,
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.fillMaxSize()
-                            )
-                            if (isCurrent) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(Color.Black.copy(alpha = 0.48f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    ActiveTrackBars(
-                                        isPlaying = isPlaying,
-                                        color = Color.White,
-                                        modifier = Modifier.size(14.dp)
-                                    )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    if (isCurrent) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+                                    else Color.Transparent
+                                )
+                                .clickable { onSongClick(index, song) }
+                                .padding(start = 20.dp, end = 8.dp, top = 9.dp, bottom = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(modifier = Modifier.size(46.dp)) {
+                                TrackArtwork(
+                                    song = song,
+                                    showCovers = showCovers,
+                                    sizePx = 104,
+                                    iconSize = 18.dp,
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                if (isCurrent) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(Color.Black.copy(alpha = 0.50f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        ActiveTrackBars(
+                                            isPlaying = isPlaying,
+                                            color = Color.White,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
                                 }
                             }
-                        }
 
-                        Spacer(modifier = Modifier.width(12.dp))
+                            Spacer(modifier = Modifier.width(12.dp))
 
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = song.title,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
-                                color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${song.artist} · ${formatDuration(song.duration)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = song.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
+                                    color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${song.artist} · ${formatDuration(song.duration)}",
+                                    style = TabularCaption,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
 
-                        IconButton(
-                            onClick = { onMoveQueueItem(index, index - 1) },
-                            enabled = index > 0,
-                            modifier = Modifier.size(34.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.KeyboardArrowUp,
-                                contentDescription = "Move up",
-                                tint = if (index > 0) MaterialTheme.colorScheme.onSurfaceVariant
-                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f),
-                                modifier = Modifier.size(20.dp)
-                            )
+                            IconButton(
+                                onClick = { onMoveQueueItem(index, index - 1) },
+                                enabled = index > 0,
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.KeyboardArrowUp,
+                                    contentDescription = "Move up",
+                                    tint = if (index > 0) MaterialTheme.colorScheme.onSurfaceVariant
+                                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = { onMoveQueueItem(index, index + 1) },
+                                enabled = index < songs.lastIndex,
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.KeyboardArrowDown,
+                                    contentDescription = "Move down",
+                                    tint = if (index < songs.lastIndex) MaterialTheme.colorScheme.onSurfaceVariant
+                                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = { onRemoveQueueItem(index) },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = "Remove",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
-                        IconButton(
-                            onClick = { onMoveQueueItem(index, index + 1) },
-                            enabled = index < songs.lastIndex,
-                            modifier = Modifier.size(34.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.KeyboardArrowDown,
-                                contentDescription = "Move down",
-                                tint = if (index < songs.lastIndex) MaterialTheme.colorScheme.onSurfaceVariant
-                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f),
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        IconButton(
-                            onClick = { onRemoveQueueItem(index) },
-                            modifier = Modifier.size(34.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.Close,
-                                contentDescription = "Remove",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                        HorizontalDivider(
+                            modifier = Modifier.padding(start = 78.dp, end = 20.dp),
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant
+                        )
                     }
-                    HorizontalDivider(
-                        modifier = Modifier.padding(start = 72.dp, end = 16.dp),
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant
-                    )
                 }
             }
         }
@@ -271,7 +348,7 @@ fun QueueContent(
 
     if (showSaveDialog) {
         var playlistName by remember { mutableStateOf("") }
-        AlertDialog(
+        GlassAlertDialog(
             onDismissRequest = { showSaveDialog = false },
             title = { Text("Save as Playlist") },
             text = {

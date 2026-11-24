@@ -6,13 +6,19 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,7 +31,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -48,12 +54,10 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedTextField
@@ -63,16 +67,20 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -90,7 +98,15 @@ import com.example.ui.MusicViewModel
 import com.example.ui.components.TrackArtwork
 import com.example.ui.components.TrackInfoBottomSheet
 import com.example.ui.components.shareTrackIntent
+import com.example.ui.theme.DynamicGlassBackdrop
+import com.example.ui.theme.FrostedGlassContainer
+import com.example.ui.theme.GlassAlertDialog
+import com.example.ui.theme.GlassLevel
+import com.example.ui.theme.LocalGlassEnabled
 import com.example.ui.theme.VragTheme
+import com.example.ui.theme.glassScreenBackground
+import com.example.ui.theme.liquidGlass
+import com.example.ui.theme.rememberSongAlbumPalette
 
 sealed class Screen(val route: String) {
     data object Home : Screen("home")
@@ -126,9 +142,17 @@ fun MainScreen(
     val isPlaying by viewModel.isPlaying.collectAsState()
     val currentSong by viewModel.currentSong.collectAsState()
     val showCovers by viewModel.showCovers.collectAsState()
+    val glassmorphismEnabled by viewModel.glassmorphismEnabled.collectAsState()
     val statusMessage by viewModel.statusMessage.collectAsState()
 
+    val albumPalette = rememberSongAlbumPalette(
+        song = currentSong ?: songs.firstOrNull(),
+        showCovers = showCovers,
+        fallback = accentColor
+    )
+
     val snackbarHostState = remember { SnackbarHostState() }
+    var pendingLibraryTab by remember { mutableIntStateOf(0) }
 
     val permissionsLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -178,7 +202,12 @@ fun MainScreen(
         }
     }
 
-    VragTheme(themeMode = themeMode, accentColor = accentColor) {
+    VragTheme(
+        themeMode = themeMode,
+        accentColor = accentColor,
+        glassmorphismEnabled = glassmorphismEnabled,
+        albumPalette = albumPalette
+    ) {
         if (isInPipMode) {
             PipCompactPlayer(
                 song = currentSong,
@@ -202,7 +231,7 @@ fun MainScreen(
 
         val topNavItems = remember {
             listOf(
-                TopNavItem(Screen.Home.route, "Home", Icons.Filled.Home, Icons.Outlined.Home),
+                TopNavItem(Screen.Home.route, "Listen", Icons.Filled.Home, Icons.Outlined.Home),
                 TopNavItem(Screen.Search.route, "Search", Icons.Filled.Search, Icons.Outlined.Search),
                 TopNavItem(Screen.Library.route, "Library", Icons.Filled.LibraryMusic, Icons.Outlined.LibraryMusic),
                 TopNavItem(Screen.Profile.route, "Stats", Icons.Filled.BarChart, Icons.Outlined.BarChart)
@@ -212,9 +241,23 @@ fun MainScreen(
         BoxWithConstraints(modifier = modifier.fillMaxSize()) {
             val useNavRail = maxWidth >= 600.dp && !isPlayerScreen
 
+            // Reactive, hardware-accelerated dynamic album-art mesh backdrop behind the entire app
+            DynamicGlassBackdrop(
+                palette = albumPalette,
+                isPlaying = isPlaying,
+                themeMode = themeMode,
+                modifier = Modifier.fillMaxSize()
+            )
+
             Row(modifier = Modifier.fillMaxSize()) {
                 if (useNavRail) {
-                    NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
+                    NavigationRail(
+                        containerColor = if (glassmorphismEnabled) {
+                            MaterialTheme.colorScheme.surface.copy(alpha = 0.52f)
+                        } else {
+                            MaterialTheme.colorScheme.surface
+                        }
+                    ) {
                         Spacer(modifier = Modifier.height(16.dp))
                         topNavItems.forEach { item ->
                             val selected = currentRoute == item.route
@@ -235,16 +278,29 @@ fun MainScreen(
 
                 Scaffold(
                     modifier = Modifier.weight(1f),
-                    containerColor = MaterialTheme.colorScheme.background,
+                    containerColor = glassScreenBackground(),
                     contentWindowInsets = WindowInsets(0, 0, 0, 0),
                     snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                     bottomBar = {
                         if (!isPlayerScreen) {
-                            Column {
+                            Column(
+                                modifier = Modifier.background(
+                                    if (glassmorphismEnabled) Color.Transparent
+                                    else MaterialTheme.colorScheme.background
+                                )
+                            ) {
                                 AnimatedVisibility(
                                     visible = currentSong != null,
-                                    enter = slideInVertically(tween(180)) { it } + fadeIn(tween(150)),
-                                    exit = slideOutVertically(tween(160)) { it } + fadeOut(tween(140))
+                                    enter = slideInVertically(
+                                        StudioMotion.emphasizedEnterSpec(StudioMotion.STANDARD_MS)
+                                    ) { it } + fadeIn(
+                                        StudioMotion.emphasizedEnterSpec(StudioMotion.FAST_MS)
+                                    ),
+                                    exit = slideOutVertically(
+                                        StudioMotion.emphasizedExitSpec(StudioMotion.FAST_MS)
+                                    ) { it } + fadeOut(
+                                        StudioMotion.emphasizedExitSpec(StudioMotion.MICRO_MS)
+                                    )
                                 ) {
                                     currentSong?.let { song ->
                                         MiniPlayer(
@@ -261,37 +317,11 @@ fun MainScreen(
                                 }
 
                                 if (!useNavRail) {
-                                    NavigationBar(
-                                        containerColor = MaterialTheme.colorScheme.surface,
-                                        tonalElevation = 0.dp,
-                                        windowInsets = WindowInsets.navigationBars
-                                    ) {
-                                        topNavItems.forEach { item ->
-                                            val selected = currentRoute == item.route
-                                            NavigationBarItem(
-                                                selected = selected,
-                                                onClick = { navigateToTopTab(navController, item.route) },
-                                                icon = {
-                                                    Icon(
-                                                        imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                                        contentDescription = item.label
-                                                    )
-                                                },
-                                                label = {
-                                                    Text(
-                                                        text = item.label,
-                                                        style = MaterialTheme.typography.labelMedium
-                                                    )
-                                                },
-                                                colors = NavigationBarItemDefaults.colors(
-                                                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                                                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                                                    indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                                                ),
-                                                modifier = Modifier.testTag("nav_${item.route}")
-                                            )
-                                        }
-                                    }
+                                    VragBottomBar(
+                                        items = topNavItems,
+                                        currentRoute = currentRoute,
+                                        onSelect = { route -> navigateToTopTab(navController, route) }
+                                    )
                                 }
                             }
                         }
@@ -313,8 +343,20 @@ fun MainScreen(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(innerPadding),
-                            enterTransition = { fadeIn(tween(StudioMotion.FAST_MS)) },
-                            exitTransition = { fadeOut(tween(StudioMotion.FAST_MS)) }
+                            enterTransition = {
+                                fadeIn(StudioMotion.standardSpec(StudioMotion.FAST_MS)) +
+                                    scaleIn(StudioMotion.standardSpec(StudioMotion.FAST_MS), initialScale = 0.985f)
+                            },
+                            exitTransition = {
+                                fadeOut(StudioMotion.standardSpec(StudioMotion.MICRO_MS))
+                            },
+                            popEnterTransition = {
+                                fadeIn(StudioMotion.standardSpec(StudioMotion.FAST_MS)) +
+                                    scaleIn(StudioMotion.standardSpec(StudioMotion.FAST_MS), initialScale = 0.985f)
+                            },
+                            popExitTransition = {
+                                fadeOut(StudioMotion.standardSpec(StudioMotion.MICRO_MS))
+                            }
                         ) {
                             composable(Screen.Home.route) {
                                 HomeContent(
@@ -329,6 +371,10 @@ fun MainScreen(
                                     onNavigateToSettings = { navController.navigate(Screen.Settings.route) },
                                     onNavigateToEqualizer = { navController.navigate(Screen.Equalizer.route) },
                                     onNavigateToLibrary = { navigateToTopTab(navController, Screen.Library.route) },
+                                    onNavigateToPlaylists = {
+                                        pendingLibraryTab = 1
+                                        navigateToTopTab(navController, Screen.Library.route)
+                                    },
                                     onNavigateToPlayer = { navController.navigate(Screen.Player.route) },
                                     onNavigateToLiked = { navController.navigate(Screen.Liked.route) }
                                 )
@@ -350,6 +396,8 @@ fun MainScreen(
                                     songs = songs,
                                     title = "Library",
                                     viewModel = viewModel,
+                                    initialTabIndex = pendingLibraryTab,
+                                    onInitialTabConsumed = { pendingLibraryTab = 0 },
                                     onPlayFromList = { song, list, source, playlistId ->
                                         viewModel.playFromList(song, list, source, playlistId)
                                         navController.navigate(Screen.Player.route)
@@ -359,7 +407,19 @@ fun MainScreen(
                                 )
                             }
 
-                            composable(Screen.Liked.route) {
+                            composable(
+                                route = Screen.Liked.route,
+                                enterTransition = {
+                                    slideInHorizontally(StudioMotion.emphasizedEnterSpec(StudioMotion.STANDARD_MS)) { it / 5 } +
+                                        fadeIn(StudioMotion.emphasizedEnterSpec(StudioMotion.FAST_MS))
+                                },
+                                exitTransition = { fadeOut(StudioMotion.standardSpec(StudioMotion.MICRO_MS)) },
+                                popEnterTransition = { fadeIn(StudioMotion.standardSpec(StudioMotion.FAST_MS)) },
+                                popExitTransition = {
+                                    slideOutHorizontally(StudioMotion.emphasizedExitSpec(StudioMotion.FAST_MS)) { it / 5 } +
+                                        fadeOut(StudioMotion.emphasizedExitSpec(StudioMotion.MICRO_MS))
+                                }
+                            ) {
                                 val likedIds by viewModel.likedSongs.collectAsState()
                                 val favSongs = remember(songs, likedIds) { songs.filter { it.id in likedIds } }
                                 LibraryContent(
@@ -367,6 +427,7 @@ fun MainScreen(
                                     title = "Favorites",
                                     viewModel = viewModel,
                                     isLikedSection = true,
+                                    onBack = { navController.popBackStack() },
                                     onPlayFromList = { song, list, source, playlistId ->
                                         viewModel.playFromList(song, list, source, playlistId)
                                         navController.navigate(Screen.Player.route)
@@ -377,10 +438,29 @@ fun MainScreen(
                             }
 
                             composable(Screen.Profile.route) {
-                                StatsContent(songs = songs, viewModel = viewModel)
+                                StatsContent(
+                                    songs = songs,
+                                    viewModel = viewModel,
+                                    onSongClick = { song, list, source ->
+                                        viewModel.playFromList(song, list, source)
+                                        navController.navigate(Screen.Player.route)
+                                    }
+                                )
                             }
 
-                            composable(Screen.Settings.route) {
+                            composable(
+                                route = Screen.Settings.route,
+                                enterTransition = {
+                                    slideInHorizontally(StudioMotion.emphasizedEnterSpec(StudioMotion.STANDARD_MS)) { it / 5 } +
+                                        fadeIn(StudioMotion.emphasizedEnterSpec(StudioMotion.FAST_MS))
+                                },
+                                exitTransition = { fadeOut(StudioMotion.standardSpec(StudioMotion.MICRO_MS)) },
+                                popEnterTransition = { fadeIn(StudioMotion.standardSpec(StudioMotion.FAST_MS)) },
+                                popExitTransition = {
+                                    slideOutHorizontally(StudioMotion.emphasizedExitSpec(StudioMotion.FAST_MS)) { it / 5 } +
+                                        fadeOut(StudioMotion.emphasizedExitSpec(StudioMotion.MICRO_MS))
+                                }
+                            ) {
                                 SettingsContent(
                                     viewModel = viewModel,
                                     onBack = { navController.popBackStack() },
@@ -390,14 +470,38 @@ fun MainScreen(
                                 )
                             }
 
-                            composable(Screen.Equalizer.route) {
+                            composable(
+                                route = Screen.Equalizer.route,
+                                enterTransition = {
+                                    slideInHorizontally(StudioMotion.emphasizedEnterSpec(StudioMotion.STANDARD_MS)) { it / 5 } +
+                                        fadeIn(StudioMotion.emphasizedEnterSpec(StudioMotion.FAST_MS))
+                                },
+                                exitTransition = { fadeOut(StudioMotion.standardSpec(StudioMotion.MICRO_MS)) },
+                                popEnterTransition = { fadeIn(StudioMotion.standardSpec(StudioMotion.FAST_MS)) },
+                                popExitTransition = {
+                                    slideOutHorizontally(StudioMotion.emphasizedExitSpec(StudioMotion.FAST_MS)) { it / 5 } +
+                                        fadeOut(StudioMotion.emphasizedExitSpec(StudioMotion.MICRO_MS))
+                                }
+                            ) {
                                 EqualizerContent(
                                     viewModel = viewModel,
                                     onBack = { navController.popBackStack() }
                                 )
                             }
 
-                            composable(Screen.SleepTimer.route) {
+                            composable(
+                                route = Screen.SleepTimer.route,
+                                enterTransition = {
+                                    slideInHorizontally(StudioMotion.emphasizedEnterSpec(StudioMotion.STANDARD_MS)) { it / 5 } +
+                                        fadeIn(StudioMotion.emphasizedEnterSpec(StudioMotion.FAST_MS))
+                                },
+                                exitTransition = { fadeOut(StudioMotion.standardSpec(StudioMotion.MICRO_MS)) },
+                                popEnterTransition = { fadeIn(StudioMotion.standardSpec(StudioMotion.FAST_MS)) },
+                                popExitTransition = {
+                                    slideOutHorizontally(StudioMotion.emphasizedExitSpec(StudioMotion.FAST_MS)) { it / 5 } +
+                                        fadeOut(StudioMotion.emphasizedExitSpec(StudioMotion.MICRO_MS))
+                                }
+                            ) {
                                 SleepTimerContent(
                                     viewModel = viewModel,
                                     onBack = { navController.popBackStack() }
@@ -406,8 +510,24 @@ fun MainScreen(
 
                             composable(
                                 route = Screen.Player.route,
-                                enterTransition = { slideInVertically(tween(StudioMotion.STANDARD_MS)) { it / 2 } + fadeIn(tween(StudioMotion.STANDARD_MS)) },
-                                exitTransition = { slideOutVertically(tween(StudioMotion.FAST_MS)) { it / 2 } + fadeOut(tween(StudioMotion.FAST_MS)) }
+                                enterTransition = {
+                                    slideInVertically(StudioMotion.emphasizedEnterSpec()) { (it * 0.24f).toInt() } +
+                                        scaleIn(StudioMotion.emphasizedEnterSpec(), initialScale = 0.93f) +
+                                        fadeIn(StudioMotion.emphasizedEnterSpec(240))
+                                },
+                                exitTransition = {
+                                    slideOutVertically(StudioMotion.emphasizedExitSpec()) { (it * 0.24f).toInt() } +
+                                        scaleOut(StudioMotion.emphasizedExitSpec(), targetScale = 0.94f) +
+                                        fadeOut(StudioMotion.emphasizedExitSpec(180))
+                                },
+                                popEnterTransition = {
+                                    fadeIn(StudioMotion.standardSpec(StudioMotion.FAST_MS))
+                                },
+                                popExitTransition = {
+                                    slideOutVertically(StudioMotion.emphasizedExitSpec()) { (it * 0.24f).toInt() } +
+                                        scaleOut(StudioMotion.emphasizedExitSpec(), targetScale = 0.94f) +
+                                        fadeOut(StudioMotion.emphasizedExitSpec(180))
+                                }
                             ) {
                                 val likedSongs by viewModel.likedSongs.collectAsState()
                                 val repeatMode by viewModel.repeatMode.collectAsState()
@@ -446,7 +566,19 @@ fun MainScreen(
                                 )
                             }
 
-                            composable(Screen.Queue.route) {
+                            composable(
+                                route = Screen.Queue.route,
+                                enterTransition = {
+                                    slideInHorizontally(StudioMotion.emphasizedEnterSpec(StudioMotion.STANDARD_MS)) { it / 5 } +
+                                        fadeIn(StudioMotion.emphasizedEnterSpec(StudioMotion.FAST_MS))
+                                },
+                                exitTransition = { fadeOut(StudioMotion.standardSpec(StudioMotion.MICRO_MS)) },
+                                popEnterTransition = { fadeIn(StudioMotion.standardSpec(StudioMotion.FAST_MS)) },
+                                popExitTransition = {
+                                    slideOutHorizontally(StudioMotion.emphasizedExitSpec(StudioMotion.FAST_MS)) { it / 5 } +
+                                        fadeOut(StudioMotion.emphasizedExitSpec(StudioMotion.MICRO_MS))
+                                }
+                            ) {
                                 val queueSongs by viewModel.queue.collectAsState()
                                 val queueSource by viewModel.activeQueueSource.collectAsState()
                                 QueueContent(
@@ -474,7 +606,7 @@ fun MainScreen(
             var showNewInput by remember { mutableStateOf(false) }
             var newName by remember { mutableStateOf("") }
 
-            AlertDialog(
+            GlassAlertDialog(
                 onDismissRequest = { viewModel.requestAddToPlaylist(null) },
                 title = { Text("Add to Playlist") },
                 text = {
@@ -504,18 +636,22 @@ fun MainScreen(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 items(playlists, key = { it.id }) { playlist ->
-                                    Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .liquidGlass(
+                                                shape = RoundedCornerShape(12.dp),
+                                                level = GlassLevel.Subtle
+                                            )
                                             .clickable {
                                                 viewModel.addSongToPlaylist(playlist.id, targetSong.id)
                                                 viewModel.requestAddToPlaylist(null)
                                             }
                                     ) {
                                         Row(
-                                            modifier = Modifier.padding(14.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(14.dp),
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
@@ -592,6 +728,109 @@ fun MainScreen(
     }
 }
 
+/**
+ * Slim, flagship-grade Bottom Navigation Bar:
+ * - No bulky 80dp slab or clunky Material3 oval indicator pills
+ * - Crisp 0.5dp top hairline separator + safe navigationBarsPadding()
+ * - Generous 48dp+ touch targets with filled/outlined iconography and clean label contrast
+ */
+@Composable
+private fun VragBottomBar(
+    items: List<TopNavItem>,
+    currentRoute: String?,
+    onSelect: (String) -> Unit
+) {
+    val glassEnabled = LocalGlassEnabled.current
+
+    val navRowContent: @Composable () -> Unit = {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(60.dp)
+                .padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            items.forEach { item ->
+                val selected = currentRoute == item.route
+                val tint = if (selected) MaterialTheme.colorScheme.onSurface
+                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                val interactionSource = remember { MutableInteractionSource() }
+                val iconScale by animateFloatAsState(
+                    targetValue = if (selected) 1.08f else 1f,
+                    animationSpec = tween(StudioMotion.FAST_MS, easing = StudioMotion.TACTILE_SNAP),
+                    label = "nav_icon_scale_${item.route}"
+                )
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = ripple(bounded = false, radius = 32.dp),
+                            onClick = { onSelect(item.route) }
+                        )
+                        .testTag("nav_${item.route}"),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                        contentDescription = item.label,
+                        tint = if (selected) MaterialTheme.colorScheme.primary else tint,
+                        modifier = Modifier
+                            .size(24.dp)
+                            .graphicsLayer {
+                                scaleX = iconScale
+                                scaleY = iconScale
+                            }
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = item.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selected) MaterialTheme.colorScheme.onSurface else tint,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+
+    if (glassEnabled) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 8.dp)
+        ) {
+            FrostedGlassContainer(
+                shape = RoundedCornerShape(24.dp),
+                level = GlassLevel.Floating,
+                blurRadius = 28.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                navRowContent()
+            }
+        }
+    } else {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface)
+                .navigationBarsPadding()
+        ) {
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
+            navRowContent()
+        }
+    }
+}
+
 private fun navigateToTopTab(navController: NavHostController, route: String) {
     navController.navigate(route) {
         popUpTo(Screen.Home.route) { saveState = true }
@@ -655,12 +894,12 @@ private fun PipCompactPlayer(
                         modifier = Modifier
                             .size(30.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary)
+                            .background(MaterialTheme.colorScheme.onBackground)
                     ) {
                         Icon(
                             if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                             contentDescription = "Play or pause",
-                            tint = MaterialTheme.colorScheme.onPrimary,
+                            tint = MaterialTheme.colorScheme.background,
                             modifier = Modifier.size(18.dp)
                         )
                     }

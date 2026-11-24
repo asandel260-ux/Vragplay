@@ -169,6 +169,9 @@ class MusicViewModel(
     private val _showCovers = MutableStateFlow(true)
     val showCovers: StateFlow<Boolean> = _showCovers.asStateFlow()
 
+    private val _glassmorphismEnabled = MutableStateFlow(true)
+    val glassmorphismEnabled: StateFlow<Boolean> = _glassmorphismEnabled.asStateFlow()
+
     private val _pipEnabled = MutableStateFlow(false)
     val pipEnabled: StateFlow<Boolean> = _pipEnabled.asStateFlow()
 
@@ -255,6 +258,7 @@ class MusicViewModel(
 
         _username.value = prefs.getString("profile_username", "My Music") ?: "My Music"
         _showCovers.value = prefs.getBoolean("settings_show_covers", true)
+        _glassmorphismEnabled.value = prefs.getBoolean("settings_glassmorphism", true)
         _pipEnabled.value = prefs.getBoolean("settings_pip", false)
         _themeMode.value = ThemeMode.fromKey(prefs.getString("theme_mode", ThemeMode.DARK_STUDIO.key))
 
@@ -1117,6 +1121,11 @@ class MusicViewModel(
     fun setShowCovers(show: Boolean) {
         _showCovers.value = show
         sharedPrefs?.edit()?.putBoolean("settings_show_covers", show)?.apply()
+    }
+
+    fun setGlassmorphismEnabled(enabled: Boolean) {
+        _glassmorphismEnabled.value = enabled
+        sharedPrefs?.edit()?.putBoolean("settings_glassmorphism", enabled)?.apply()
     }
 
     fun setPipEnabled(enabled: Boolean) {

@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -34,14 +32,11 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -56,16 +51,29 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.ui.MusicViewModel
+import com.example.ui.components.EditorialPill
 import com.example.ui.theme.CuratedAccentPresets
+import com.example.ui.theme.DarkBg
+import com.example.ui.theme.DarkSurfaceHigh
+import com.example.ui.theme.GlassAlertDialog
+import com.example.ui.theme.GlassLevel
+import com.example.ui.theme.LightBg
+import com.example.ui.theme.LightSurface
+import com.example.ui.theme.OledBg
+import com.example.ui.theme.OledSurfaceHigh
 import com.example.ui.theme.TabularCaption
 import com.example.ui.theme.ThemeMode
 import com.example.ui.theme.contrastingOnColor
+import com.example.ui.theme.glassScreenBackground
+import com.example.ui.theme.liquidGlass
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -81,6 +89,7 @@ fun SettingsContent(
     val themeMode by viewModel.themeMode.collectAsState()
     val accentColor by viewModel.accentColor.collectAsState()
     val showCovers by viewModel.showCovers.collectAsState()
+    val glassmorphismEnabled by viewModel.glassmorphismEnabled.collectAsState()
     val pipEnabled by viewModel.pipEnabled.collectAsState()
     val crossfadeSeconds by viewModel.crossfadeSeconds.collectAsState()
     val skipSilence by viewModel.skipSilence.collectAsState()
@@ -90,7 +99,7 @@ fun SettingsContent(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(glassScreenBackground())
     ) {
         CenterAlignedTopAppBar(
             title = { Text("Settings", style = MaterialTheme.typography.titleLarge) },
@@ -100,109 +109,36 @@ fun SettingsContent(
                 }
             },
             colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
-                containerColor = MaterialTheme.colorScheme.background
+                containerColor = glassScreenBackground()
             )
         )
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            item(key = "sec_playback") {
-                SettingsGroup(title = "Playback") {
-                    SettingsNavRow(
-                        icon = Icons.Default.GraphicEq,
-                        title = "Equalizer",
-                        onClick = onNavigateToEqualizer,
-                        testTag = "settings_eq_row"
-                    )
-                    SettingsDivider()
-                    SettingsNavRow(
-                        icon = Icons.Default.Bedtime,
-                        title = "Sleep Timer",
-                        onClick = onNavigateToSleepTimer,
-                        testTag = "settings_sleep_row"
-                    )
-                    SettingsDivider()
-
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Crossfade", style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                text = if (crossfadeSeconds == 0) "Off" else "${crossfadeSeconds}s",
-                                style = TabularCaption,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(0, 2, 4, 6, 8).forEach { sec ->
-                                FilterChip(
-                                    selected = crossfadeSeconds == sec,
-                                    onClick = { viewModel.setCrossfadeSeconds(sec) },
-                                    label = { Text(if (sec == 0) "Off" else "${sec}s") },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                                    ),
-                                    border = FilterChipDefaults.filterChipBorder(
-                                        enabled = true,
-                                        selected = crossfadeSeconds == sec,
-                                        borderColor = MaterialTheme.colorScheme.outlineVariant
-                                    )
-                                )
-                            }
-                        }
-                    }
-
-                    SettingsDivider()
-                    SettingsToggleRow(
-                        title = "Skip Silence",
-                        checked = skipSilence,
-                        onCheckedChange = { viewModel.setSkipSilence(it) }
-                    )
-                    SettingsDivider()
-                    SettingsToggleRow(
-                        title = "Picture-in-Picture",
-                        checked = pipEnabled,
-                        onCheckedChange = { viewModel.setPipEnabled(it) }
-                    )
-                }
-            }
-
             item(key = "sec_appearance") {
                 SettingsGroup(title = "Appearance") {
+                    // Miniature Live Theme Swatch Cards
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text("Theme", style = MaterialTheme.typography.titleSmall)
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(ThemeMode.entries) { mode ->
-                                FilterChip(
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ThemeMode.entries.forEach { mode ->
+                                ThemePreviewSwatch(
+                                    mode = mode,
+                                    accent = accentColor,
                                     selected = themeMode == mode,
                                     onClick = { viewModel.setThemeMode(mode) },
-                                    label = { Text(mode.label) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                                    ),
-                                    border = FilterChipDefaults.filterChipBorder(
-                                        enabled = true,
-                                        selected = themeMode == mode,
-                                        borderColor = MaterialTheme.colorScheme.outlineVariant
-                                    )
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
                         }
@@ -213,7 +149,7 @@ fun SettingsContent(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
@@ -221,7 +157,7 @@ fun SettingsContent(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Accent Color", style = MaterialTheme.typography.titleSmall)
+                            Text("Accent", style = MaterialTheme.typography.titleSmall)
                             TextButton(onClick = { showCustomHexDialog = true }) {
                                 Icon(Icons.Default.Palette, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
@@ -265,9 +201,83 @@ fun SettingsContent(
 
                     SettingsDivider()
                     SettingsToggleRow(
+                        title = "Liquid Glass",
+                        subtitle = "Frosted blur surfaces & dynamic album gradients",
+                        checked = glassmorphismEnabled,
+                        onCheckedChange = { viewModel.setGlassmorphismEnabled(it) },
+                        testTag = "settings_glassmorphism_toggle"
+                    )
+                    SettingsDivider()
+                    SettingsToggleRow(
                         title = "Show Album Covers",
                         checked = showCovers,
                         onCheckedChange = { viewModel.setShowCovers(it) }
+                    )
+                }
+            }
+
+            item(key = "sec_playback") {
+                SettingsGroup(title = "Playback") {
+                    SettingsNavRow(
+                        icon = Icons.Default.GraphicEq,
+                        title = "Equalizer",
+                        onClick = onNavigateToEqualizer,
+                        testTag = "settings_eq_row"
+                    )
+                    SettingsDivider()
+                    SettingsNavRow(
+                        icon = Icons.Default.Bedtime,
+                        title = "Sleep Timer",
+                        onClick = onNavigateToSleepTimer,
+                        testTag = "settings_sleep_row"
+                    )
+                    SettingsDivider()
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Crossfade", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = if (crossfadeSeconds == 0) "Off" else "${crossfadeSeconds}s",
+                                style = TabularCaption,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf(0, 2, 4, 6, 8).forEach { sec ->
+                                EditorialPill(
+                                    label = if (sec == 0) "Off" else "${sec}s",
+                                    selected = crossfadeSeconds == sec,
+                                    onClick = { viewModel.setCrossfadeSeconds(sec) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+
+                    SettingsDivider()
+                    SettingsToggleRow(
+                        title = "Skip Silence",
+                        checked = skipSilence,
+                        onCheckedChange = { viewModel.setSkipSilence(it) }
+                    )
+                    SettingsDivider()
+                    SettingsToggleRow(
+                        title = "Picture-in-Picture",
+                        checked = pipEnabled,
+                        onCheckedChange = { viewModel.setPipEnabled(it) }
                     )
                 }
             }
@@ -314,7 +324,7 @@ fun SettingsContent(
             }
         }
 
-        AlertDialog(
+        GlassAlertDialog(
             onDismissRequest = { showCustomHexDialog = false },
             title = { Text("Custom Color") },
             text = {
@@ -357,6 +367,90 @@ fun SettingsContent(
 }
 
 @Composable
+private fun ThemePreviewSwatch(
+    mode: ThemeMode,
+    accent: Color,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(12.dp)
+    val bgBrush = when (mode) {
+        ThemeMode.DARK_STUDIO -> Brush.verticalGradient(listOf(DarkBg, DarkSurfaceHigh))
+        ThemeMode.OLED_BLACK -> Brush.verticalGradient(listOf(OledBg, OledSurfaceHigh))
+        ThemeMode.LIGHT_STUDIO -> Brush.verticalGradient(listOf(LightSurface, LightBg))
+        ThemeMode.SYSTEM_DYNAMIC -> Brush.linearGradient(listOf(DarkBg, LightBg))
+    }
+    val barColor = when (mode) {
+        ThemeMode.LIGHT_STUDIO -> Color(0xFF1A1A22).copy(alpha = 0.16f)
+        else -> Color.White.copy(alpha = 0.16f)
+    }
+
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(54.dp)
+                .clip(shape)
+                .background(bgBrush)
+                .border(
+                    width = if (selected) 2.dp else 0.75.dp,
+                    color = if (selected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.outline,
+                    shape = shape
+                )
+                .padding(8.dp)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.65f)
+                        .height(6.dp)
+                        .clip(CircleShape)
+                        .background(barColor)
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.55f)
+                            .height(5.dp)
+                            .clip(CircleShape)
+                            .background(barColor)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(12.dp)
+                            .clip(CircleShape)
+                            .background(accent)
+                    )
+                }
+            }
+        }
+        Text(
+            text = mode.label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
 private fun SettingsDivider() {
     HorizontalDivider(
         modifier = Modifier.padding(horizontal = 16.dp),
@@ -370,20 +464,20 @@ private fun SettingsGroup(
     title: String,
     content: @Composable () -> Unit
 ) {
+    val shape = RoundedCornerShape(20.dp)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = title,
-            style = MaterialTheme.typography.titleSmall,
+            style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 6.dp)
+            modifier = Modifier.padding(horizontal = 4.dp)
         )
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .liquidGlass(shape = shape, level = GlassLevel.Card)
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                content()
-            }
+            content()
         }
     }
 }
@@ -428,22 +522,38 @@ private fun SettingsNavRow(
 private fun SettingsToggleRow(
     title: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    subtitle: String? = null,
+    testTag: String = ""
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (testTag.isNotEmpty()) Modifier.testTag(testTag) else Modifier)
             .clickable { onCheckedChange(!checked) }
             .padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f)
-        )
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

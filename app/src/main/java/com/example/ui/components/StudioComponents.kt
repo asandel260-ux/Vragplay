@@ -2,13 +2,16 @@ package com.example.ui.components
 
 import android.content.Context
 import android.content.Intent
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -48,9 +51,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -63,14 +68,21 @@ import coil.request.ImageRequest
 import com.example.data.Song
 import com.example.data.formatFileSize
 import com.example.ui.screens.ActiveTrackBars
+import com.example.ui.theme.GlassLevel
+import com.example.ui.theme.LocalGlassEnabled
 import com.example.ui.theme.TabularCaption
 import com.example.ui.theme.artworkToneForKey
+import com.example.ui.theme.glassMenuContainerColor
+import com.example.ui.theme.glassSheetContainerColor
+import com.example.ui.theme.liquidGlass
 import java.util.Locale
 
 /**
- * Ultra-fast, zero-bloat album art renderer.
- * Uses pure GPU tonal gradient + crisp vector icon as fallback (ZERO large JPEG decoding in lists!),
- * and exact pixel-sized Coil RGB_565 hardware bitmaps when real album art exists.
+ * Editorial, zero-bloat album artwork renderer:
+ * - Real embedded album art decoded at exact target pixel dimensions (RGB_565 hardware bitmaps).
+ * - Refined GPU-drawn vinyl-sleeve fallback (soft specular sheen + fine groove ring + glyph)
+ *   when no cover art exists (0 KB bitmap RAM!).
+ * - Delicate 0.5dp specular rim stroke so dark covers never dissolve invisibly into dark canvases.
  */
 @Composable
 fun TrackArtwork(
@@ -79,17 +91,29 @@ fun TrackArtwork(
     sizePx: Int = 128,
     iconSize: Dp = 22.dp,
     shape: Shape = RoundedCornerShape(10.dp),
+    showRim: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val artUri = if (showCovers) song?.albumArtUri else null
     val fallbackKey = song?.album?.takeIf { it.isNotBlank() } ?: song?.title ?: "vrag"
     val (topTone, bottomTone) = remember(fallbackKey) { artworkToneForKey(fallbackKey) }
+    val rimColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
 
     Box(
         modifier = modifier
             .clip(shape)
-            .background(Brush.linearGradient(listOf(topTone, bottomTone))),
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(topTone, bottomTone),
+                    start = Offset.Zero,
+                    end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)
+                )
+            )
+            .then(
+                if (showRim) Modifier.border(0.6.dp, rimColor, shape)
+                else Modifier
+            ),
         contentAlignment = Alignment.Center
     ) {
         if (artUri != null) {
@@ -105,30 +129,170 @@ fun TrackArtwork(
                 contentDescription = song?.title ?: "Album cover",
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
-                loading = { ArtworkGlyph(iconSize) },
-                error = { ArtworkGlyph(iconSize) }
+                loading = { VinylSleeveFallback(iconSize) },
+                error = { VinylSleeveFallback(iconSize) }
             )
         } else {
-            ArtworkGlyph(iconSize)
+            VinylSleeveFallback(iconSize)
         }
     }
 }
 
 @Composable
-private fun ArtworkGlyph(iconSize: Dp) {
+private fun VinylSleeveFallback(iconSize: Dp) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            // Subtle top-left studio light sheen
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color.White.copy(alpha = 0.14f), Color.Transparent),
+                    center = Offset(size.width * 0.22f, size.height * 0.18f),
+                    radius = size.minDimension * 0.85f
+                )
+            )
+            // Delicate vinyl ring detail
+            drawCircle(
+                color = Color.White.copy(alpha = 0.08f),
+                radius = size.minDimension * 0.34f,
+                style = Stroke(width = 1.dp.toPx())
+            )
+        }
         Icon(
             imageVector = Icons.Default.MusicNote,
             contentDescription = null,
-            tint = Color.White.copy(alpha = 0.42f),
+            tint = Color.White.copy(alpha = 0.56f),
             modifier = Modifier.size(iconSize)
         )
     }
 }
 
 /**
- * Clean, zero-jank track row modeled on flagship music apps:
- * no heavy card wrappers, no per-row animation allocators, crisp typography & clear touch targets.
+ * 2x2 real album art mosaic for playlists & collections.
+ * Shows 4 distinct covers when available, single cover if fewer, or clean tonal fallback if empty.
+ */
+@Composable
+fun ArtworkMosaic(
+    songs: List<Song>,
+    showCovers: Boolean,
+    sizePx: Int = 112,
+    iconSize: Dp = 22.dp,
+    shape: Shape = RoundedCornerShape(12.dp),
+    modifier: Modifier = Modifier
+) {
+    val distinctSongs = remember(songs) {
+        val withArt = songs.distinctBy { if (it.albumId > 0L) it.albumId else it.id }
+        withArt.take(4)
+    }
+    val rimColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+
+    if (distinctSongs.size < 4) {
+        TrackArtwork(
+            song = distinctSongs.firstOrNull(),
+            showCovers = showCovers,
+            sizePx = sizePx * 2,
+            iconSize = iconSize,
+            shape = shape,
+            modifier = modifier
+        )
+    } else {
+        Column(
+            modifier = modifier
+                .clip(shape)
+                .border(0.6.dp, rimColor, shape)
+        ) {
+            Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                TrackArtwork(
+                    song = distinctSongs[0],
+                    showCovers = showCovers,
+                    sizePx = sizePx,
+                    iconSize = iconSize * 0.65f,
+                    shape = RoundedCornerShape(0.dp),
+                    showRim = false,
+                    modifier = Modifier.weight(1f).fillMaxHeight()
+                )
+                TrackArtwork(
+                    song = distinctSongs[1],
+                    showCovers = showCovers,
+                    sizePx = sizePx,
+                    iconSize = iconSize * 0.65f,
+                    shape = RoundedCornerShape(0.dp),
+                    showRim = false,
+                    modifier = Modifier.weight(1f).fillMaxHeight()
+                )
+            }
+            Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                TrackArtwork(
+                    song = distinctSongs[2],
+                    showCovers = showCovers,
+                    sizePx = sizePx,
+                    iconSize = iconSize * 0.65f,
+                    shape = RoundedCornerShape(0.dp),
+                    showRim = false,
+                    modifier = Modifier.weight(1f).fillMaxHeight()
+                )
+                TrackArtwork(
+                    song = distinctSongs[3],
+                    showCovers = showCovers,
+                    sizePx = sizePx,
+                    iconSize = iconSize * 0.65f,
+                    shape = RoundedCornerShape(0.dp),
+                    showRim = false,
+                    modifier = Modifier.weight(1f).fillMaxHeight()
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Refined editorial pill selector (replaces clunky bordered Material FilterChips).
+ */
+@Composable
+fun EditorialPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier
+) {
+    val glassEnabled = LocalGlassEnabled.current
+    val textColor = when {
+        selected -> MaterialTheme.colorScheme.background
+        enabled -> MaterialTheme.colorScheme.onSurfaceVariant
+        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+    }
+
+    val pillSurface = if (selected) {
+        modifier
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.onBackground)
+    } else if (glassEnabled) {
+        modifier.liquidGlass(shape = CircleShape, level = GlassLevel.Subtle)
+    } else {
+        modifier
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+    }
+
+    Box(
+        modifier = pillSurface
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = textColor,
+            maxLines = 1
+        )
+    }
+}
+
+/**
+ * Editorial track row with crisp 20dp outer alignment, specular cover rim,
+ * clear figure-ground contrast, and zero card-soup overhead.
  */
 @Composable
 fun StudioSongRow(
@@ -158,24 +322,24 @@ fun StudioSongRow(
                 else Color.Transparent
             )
             .clickable(onClick = onClick)
-            .padding(start = 16.dp, end = 6.dp, top = 9.dp, bottom = 9.dp),
+            .padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(modifier = Modifier.size(48.dp)) {
+        Box(modifier = Modifier.size(50.dp)) {
             TrackArtwork(
                 song = song,
                 showCovers = showCovers,
-                sizePx = 112,
+                sizePx = 120,
                 iconSize = 20.dp,
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(9.dp),
                 modifier = Modifier.fillMaxSize()
             )
             if (isCurrentSong) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color.Black.copy(alpha = 0.48f)),
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(Color.Black.copy(alpha = 0.52f)),
                     contentAlignment = Alignment.Center
                 ) {
                     ActiveTrackBars(
@@ -193,12 +357,12 @@ fun StudioSongRow(
             Text(
                 text = song.title,
                 style = MaterialTheme.typography.titleSmall,
-                fontWeight = if (isCurrentSong) FontWeight.SemiBold else FontWeight.Medium,
+                fontWeight = if (isCurrentSong) FontWeight.Bold else FontWeight.SemiBold,
                 color = if (isCurrentSong) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(modifier = Modifier.height(3.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -222,12 +386,12 @@ fun StudioSongRow(
                 Text(
                     text = "·",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
                 )
                 Text(
                     text = formatDuration(song.duration),
                     style = TabularCaption,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
                 )
             }
         }
@@ -242,7 +406,7 @@ fun StudioSongRow(
                 Icon(
                     imageVector = Icons.Default.MoreVert,
                     contentDescription = "More options",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -251,7 +415,7 @@ fun StudioSongRow(
                 DropdownMenu(
                     expanded = true,
                     onDismissRequest = { menuExpanded = false },
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                    containerColor = glassMenuContainerColor()
                 ) {
                     DropdownMenuItem(
                         text = { Text("Play") },
@@ -343,14 +507,14 @@ fun TrackInfoBottomSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer
+        containerColor = glassSheetContainerColor()
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .padding(horizontal = 24.dp)
-                .padding(bottom = 24.dp),
+                .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(
@@ -363,7 +527,7 @@ fun TrackInfoBottomSheet(
                     sizePx = 160,
                     iconSize = 26.dp,
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.size(60.dp)
+                    modifier = Modifier.size(62.dp)
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -372,6 +536,7 @@ fun TrackInfoBottomSheet(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = song.artist,
                         style = MaterialTheme.typography.bodyMedium,
@@ -384,8 +549,7 @@ fun TrackInfoBottomSheet(
                     onClick = onShare,
                     modifier = Modifier
                         .size(44.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .liquidGlass(shape = CircleShape, level = GlassLevel.Elevated)
                 ) {
                     Icon(
                         Icons.Default.Share,
@@ -427,7 +591,7 @@ private fun InfoMetadataRow(label: String, value: String) {
         Text(
             text = value,
             style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
+            fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
