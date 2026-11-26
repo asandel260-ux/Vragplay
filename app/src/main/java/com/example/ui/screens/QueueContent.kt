@@ -48,6 +48,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -62,6 +64,7 @@ import com.example.ui.theme.LocalGlassEnabled
 import com.example.ui.theme.TabularCaption
 import com.example.ui.theme.glassScreenBackground
 import com.example.ui.theme.liquidGlass
+import com.example.util.DevicePerf
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -230,116 +233,136 @@ fun QueueContent(
             ) {
                 itemsIndexed(
                     items = songs,
-                    key = { index, _ -> rowKeys[index] }
+                    key = { index, _ -> rowKeys[index] },
+                    contentType = { _, _ -> "queue_row" }
                 ) { index, song ->
                     val isCurrent = song.id == currentSong?.id
-                    Column(
-                        modifier = Modifier.animateItem(
+                    val dividerColor = MaterialTheme.colorScheme.outlineVariant
+                    val rowAnimModifier = if (DevicePerf.isLowEnd) {
+                        Modifier
+                    } else {
+                        Modifier.animateItem(
                             fadeInSpec = StudioMotion.listFadeInSpec,
                             placementSpec = StudioMotion.listPlacementSpec,
                             fadeOutSpec = StudioMotion.listFadeOutSpec
                         )
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(
-                                    if (isCurrent) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
-                                    else Color.Transparent
+                    }
+                    Row(
+                        modifier = rowAnimModifier
+                            .fillMaxWidth()
+                            .then(
+                                if (isCurrent) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
+                                else Modifier
+                            )
+                            .drawBehind {
+                                val strokePx = 0.5.dp.toPx()
+                                val y = size.height - strokePx * 0.5f
+                                drawLine(
+                                    color = dividerColor,
+                                    start = Offset(78.dp.toPx(), y),
+                                    end = Offset(size.width - 20.dp.toPx(), y),
+                                    strokeWidth = strokePx
                                 )
-                                .clickable { onSongClick(index, song) }
-                                .padding(start = 20.dp, end = 8.dp, top = 9.dp, bottom = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                            }
+                            .clickable { onSongClick(index, song) }
+                            .padding(start = 20.dp, end = 8.dp, top = 9.dp, bottom = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val thumbPx = if (DevicePerf.isLowEnd) 96 else 104
+                        if (isCurrent) {
                             Box(modifier = Modifier.size(46.dp)) {
                                 TrackArtwork(
                                     song = song,
                                     showCovers = showCovers,
-                                    sizePx = 104,
+                                    sizePx = thumbPx,
                                     iconSize = 18.dp,
                                     shape = RoundedCornerShape(8.dp),
                                     modifier = Modifier.fillMaxSize()
                                 )
-                                if (isCurrent) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(Color.Black.copy(alpha = 0.50f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        ActiveTrackBars(
-                                            isPlaying = isCurrent && isPlaying,
-                                            color = Color.White,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                    }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color.Black.copy(alpha = 0.50f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    ActiveTrackBars(
+                                        isPlaying = isPlaying,
+                                        color = Color.White,
+                                        modifier = Modifier.size(14.dp)
+                                    )
                                 }
                             }
-
-                            Spacer(modifier = Modifier.width(12.dp))
-
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = song.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
-                                    color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${song.artist} · ${song.durationFormatted}",
-                                    style = TabularCaption,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            IconButton(
-                                onClick = { onMoveQueueItem(index, index - 1) },
-                                enabled = index > 0,
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(
-                                    Icons.Default.KeyboardArrowUp,
-                                    contentDescription = "Move up",
-                                    tint = if (index > 0) MaterialTheme.colorScheme.onSurfaceVariant
-                                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f),
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = { onMoveQueueItem(index, index + 1) },
-                                enabled = index < songs.lastIndex,
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(
-                                    Icons.Default.KeyboardArrowDown,
-                                    contentDescription = "Move down",
-                                    tint = if (index < songs.lastIndex) MaterialTheme.colorScheme.onSurfaceVariant
-                                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f),
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = { onRemoveQueueItem(index) },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(
-                                    Icons.Default.Close,
-                                    contentDescription = "Remove",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
+                        } else {
+                            TrackArtwork(
+                                song = song,
+                                showCovers = showCovers,
+                                sizePx = thumbPx,
+                                iconSize = 18.dp,
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.size(46.dp)
+                            )
                         }
-                        HorizontalDivider(
-                            modifier = Modifier.padding(start = 78.dp, end = 20.dp),
-                            thickness = 0.5.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant
-                        )
+
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(start = 12.dp, end = 4.dp)
+                        ) {
+                            Text(
+                                text = song.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
+                                color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = song.subtitleFormatted,
+                                style = TabularCaption,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        IconButton(
+                            onClick = { onMoveQueueItem(index, index - 1) },
+                            enabled = index > 0,
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.KeyboardArrowUp,
+                                contentDescription = "Move up",
+                                tint = if (index > 0) MaterialTheme.colorScheme.onSurfaceVariant
+                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { onMoveQueueItem(index, index + 1) },
+                            enabled = index < songs.lastIndex,
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.KeyboardArrowDown,
+                                contentDescription = "Move down",
+                                tint = if (index < songs.lastIndex) MaterialTheme.colorScheme.onSurfaceVariant
+                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { onRemoveQueueItem(index) },
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = "Remove",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }

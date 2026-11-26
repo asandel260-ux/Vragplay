@@ -121,6 +121,15 @@ fun HomeContent(
     val listState = rememberLazyListState()
     val shelfState = rememberLazyListState()
 
+    val onPlayNextSong: (Song) -> Unit = remember(viewModel) { { s -> viewModel.playNextInQueue(s) } }
+    val onAddToQueueSong: (Song) -> Unit = remember(viewModel) { { s -> viewModel.addToQueue(s) } }
+    val onToggleLikeSong: (Song) -> Unit = remember(viewModel) { { s -> viewModel.toggleLike(s.id) } }
+    val onAddToPlaylistSong: (Song) -> Unit = remember(viewModel) { { s -> viewModel.requestAddToPlaylist(s) } }
+    val onShowInfoSong: (Song) -> Unit = remember(viewModel) { { s -> viewModel.showSongInfo(s) } }
+    val onFeaturedSongClick: (Song) -> Unit = remember(featuredSongs, onSongClick) {
+        { s -> onSongClick(s, featuredSongs, "Library") }
+    }
+
     LazyColumn(
         state = listState,
         modifier = Modifier
@@ -433,7 +442,7 @@ fun HomeContent(
 
             items(
                 items = featuredSongs,
-                key = { "home_song_${it.id}" },
+                key = { it.id },
                 contentType = { "song_row" }
             ) { song ->
                 val isCurrent = currentSong?.id == song.id
@@ -443,17 +452,12 @@ fun HomeContent(
                     isPlaying = isCurrent && isPlaying,
                     isLiked = song.id in likedSongs,
                     showCovers = showCovers,
-                    onClick = { onSongClick(song, featuredSongs, "Library") },
-                    onPlayNext = { viewModel.playNextInQueue(song) },
-                    onAddToQueue = { viewModel.addToQueue(song) },
-                    onToggleLike = { viewModel.toggleLike(song.id) },
-                    onAddToPlaylist = { viewModel.requestAddToPlaylist(song) },
-                    onShowInfo = { viewModel.showSongInfo(song) }
-                )
-                HorizontalDivider(
-                    modifier = Modifier.padding(start = 84.dp, end = 20.dp),
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant
+                    onClick = onFeaturedSongClick,
+                    onPlayNext = onPlayNextSong,
+                    onAddToQueue = onAddToQueueSong,
+                    onToggleLike = onToggleLikeSong,
+                    onAddToPlaylist = onAddToPlaylistSong,
+                    onShowInfo = onShowInfoSong
                 )
             }
         }

@@ -291,6 +291,20 @@ class MusicViewModel(
             _searchPlayedIds.value = searchPlayed.split(",").mapNotNull { it.toLongOrNull() }
         }
 
+        val savedSortType = prefs.getString("library_sort_type", "Name") ?: "Name"
+        val savedSortAsc = prefs.getBoolean("library_sort_ascending", true)
+        _sortType.value = savedSortType
+        _sortAscending.value = savedSortAsc
+        if (_songs.value.isNotEmpty()) {
+            val currentSongs = _songs.value
+            viewModelScope.launch {
+                val resorted = withContext(Dispatchers.Default) {
+                    sortSongsList(currentSongs, savedSortType, savedSortAsc)
+                }
+                _songs.value = resorted
+            }
+        }
+
         loadPlaylists()
     }
 
@@ -379,6 +393,7 @@ class MusicViewModel(
 
     fun loadMedia(includeBuiltInDemoIfEmpty: Boolean = true) {
         viewModelScope.launch {
+            com.example.ui.components.AlbumArtFailureCache.clear()
             _isLoadingLibrary.value = true
             val audioFiles = mediaRepository.getAudioFiles(includeBuiltInDemoIfEmpty)
             val sorted = withContext(Dispatchers.Default) {
@@ -1021,6 +1036,10 @@ class MusicViewModel(
     fun setSorting(type: String, ascending: Boolean) {
         _sortType.value = type
         _sortAscending.value = ascending
+        sharedPrefs?.edit()
+            ?.putString("library_sort_type", type)
+            ?.putBoolean("library_sort_ascending", ascending)
+            ?.apply()
         viewModelScope.launch {
             val sorted = withContext(Dispatchers.Default) {
                 sortSongsList(_songs.value, type, ascending)

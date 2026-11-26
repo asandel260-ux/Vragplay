@@ -3,15 +3,18 @@ package com.example.ui.screens
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -21,7 +24,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -51,7 +53,6 @@ import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -72,20 +73,28 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.navigation.NavHostController
@@ -107,6 +116,7 @@ import com.example.ui.theme.VragTheme
 import com.example.ui.theme.glassScreenBackground
 import com.example.ui.theme.liquidGlass
 import com.example.ui.theme.rememberSongAlbumPalette
+import kotlinx.coroutines.launch
 
 sealed class Screen(val route: String) {
     data object Home : Screen("home")
@@ -223,7 +233,18 @@ fun MainScreen(
         val navController = rememberNavController()
         val navBackStackEntry by navController.currentBackStackEntryAsState()
         val currentRoute = navBackStackEntry?.destination?.route
-        val isPlayerScreen = currentRoute == Screen.Player.route
+        val scope = rememberCoroutineScope()
+
+        // Continuous 0f..1f GPU-driven expansion state for the interactive Now Playing overlay sheet
+        val playerProgress = remember { Animatable(0f) }
+        var isPlayerOpen by remember { mutableStateOf(false) }
+        var reopenPlayerAfterSubScreen by remember { mutableStateOf(false) }
+        val playerSubRoutes = remember {
+            setOf(Screen.Queue.route, Screen.Equalizer.route, Screen.SleepTimer.route)
+        }
+        val isOnPlayerSubRoute = currentRoute in playerSubRoutes
+        // Gated strictly on boolean state so playerProgress.value is read ONLY in graphicsLayer (0 recompositions/frame)
+        val shouldShowPlayerOverlay = isPlayerOpen && !isOnPlayerSubRoute
 
         val songToAddToPlaylist by viewModel.songToAddToPlaylist.collectAsState()
         val songInfoTarget by viewModel.songInfoTarget.collectAsState()
@@ -238,8 +259,185 @@ fun MainScreen(
             )
         }
 
-        BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-            val useNavRail = maxWidth >= 600.dp && !isPlayerScreen
+        val morphAnchors = remember { LiquidMorphAnchors() }
+        val dragVelocityNorm = remember { Animatable(0f) }
+        val liquidSettle = remember { Animatable(0f) }
+        var isLiquidSettling by remember { mutableStateOf(false) }
+        var containerSize by remember { mutableStateOf(IntSize.Zero) }
+
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .onSizeChanged { containerSize = it }
+                .onPlaced { coords ->
+                    val pos = coords.positionInRoot()
+                    morphAnchors.rootLeft = pos.x
+                    morphAnchors.rootTop = pos.y
+                }
+        ) {
+            val density = LocalDensity.current
+            val useNavRail = with(density) { containerSize.width.toDp() >= 600.dp }
+            val containerHeightPx = containerSize.height.toFloat().coerceAtLeast(1f)
+            var navBarHeightPx by remember { mutableFloatStateOf(0f) }
+
+            val activeNavBarHeightPx: () -> Float = {
+                if (useNavRail) 0f
+                else if (navBarHeightPx > 1f) navBarHeightPx
+                else with(density) { 72.dp.toPx() }
+            }
+            val dragTravelPx: () -> Float = {
+                if (morphAnchors.miniCard.isValid) {
+                    morphAnchors.miniCard.top.coerceAtLeast(containerHeightPx * 0.55f)
+                } else {
+                    val navH = activeNavBarHeightPx()
+                    val fallbackMiniH = with(density) { 64.dp.toPx() }
+                    val bottomMargin = with(density) { 6.dp.toPx() }
+                    (containerHeightPx - navH - bottomMargin - fallbackMiniH).coerceAtLeast(containerHeightPx * 0.55f)
+                }
+            }
+
+            val openPlayer: () -> Unit = {
+                reopenPlayerAfterSubScreen = false
+                isPlayerOpen = true
+                scope.launch {
+                    launch { dragVelocityNorm.snapTo(-0.55f) }
+                    launch {
+                        dragVelocityNorm.animateTo(
+                            0f,
+                            spring(dampingRatio = 0.72f, stiffness = 200f)
+                        )
+                    }
+                    playerProgress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = spring(
+                            dampingRatio = 0.88f,
+                            stiffness = 185f
+                        )
+                    )
+                }
+            }
+
+            val closePlayer: (Float) -> Unit = { velocityPxPerSec ->
+                scope.launch {
+                    val travel = dragTravelPx()
+                    val initialVel = (-velocityPxPerSec / travel).coerceIn(-4.8f, 1.4f)
+                    launch {
+                        dragVelocityNorm.animateTo(
+                            0f,
+                            spring(dampingRatio = 0.70f, stiffness = 210f)
+                        )
+                    }
+                    playerProgress.animateTo(
+                        targetValue = 0f,
+                        initialVelocity = initialVel,
+                        animationSpec = spring(
+                            dampingRatio = 0.90f,
+                            stiffness = 190f
+                        )
+                    )
+                    if (playerProgress.value <= 0.001f) {
+                        isPlayerOpen = false
+                        // Soft damped liquid cushion settle as the morphed pill rests into its dock slot
+                        isLiquidSettling = true
+                        try {
+                            liquidSettle.snapTo(0.85f)
+                            liquidSettle.animateTo(
+                                targetValue = 0f,
+                                animationSpec = spring(
+                                    dampingRatio = 0.56f,
+                                    stiffness = 240f
+                                )
+                            )
+                        } finally {
+                            isLiquidSettling = false
+                        }
+                    }
+                }
+            }
+
+            val onPlayerDragDelta: (Float) -> Unit = { dragAmountY ->
+                // Locked 1:1 to top-edge travel distance from screen top into MiniPlayer top
+                val next = (playerProgress.value - dragAmountY / dragTravelPx()).coerceIn(0f, 1f)
+                if (next > 0.001f && !isPlayerOpen) {
+                    isPlayerOpen = true
+                }
+                val velSample = (dragAmountY / with(density) { 26.dp.toPx() }).coerceIn(-1.4f, 1.4f)
+                scope.launch {
+                    playerProgress.snapTo(next)
+                    dragVelocityNorm.snapTo(dragVelocityNorm.value * 0.55f + velSample * 0.45f)
+                }
+            }
+
+            val onPlayerDragEnd: (Float) -> Unit = { velocityY ->
+                val shouldDismiss = velocityY > 460f || (velocityY > -340f && playerProgress.value < 0.72f)
+                if (shouldDismiss) {
+                    closePlayer(velocityY)
+                } else {
+                    isPlayerOpen = true
+                    scope.launch {
+                        launch {
+                            dragVelocityNorm.animateTo(
+                                0f,
+                                spring(dampingRatio = 0.72f, stiffness = 220f)
+                            )
+                        }
+                        val initialVel = (-velocityY / dragTravelPx()).coerceIn(-1.4f, 4.8f)
+                        playerProgress.animateTo(
+                            targetValue = 1f,
+                            initialVelocity = initialVel,
+                            animationSpec = spring(
+                                dampingRatio = 0.88f,
+                                stiffness = 200f
+                            )
+                        )
+                    }
+                }
+            }
+
+            val onMiniPlayerDragEnd: (Float) -> Unit = { velocityY ->
+                val shouldOpen = velocityY < -360f || (velocityY < 300f && playerProgress.value > 0.16f)
+                if (shouldOpen) {
+                    isPlayerOpen = true
+                    scope.launch {
+                        launch {
+                            dragVelocityNorm.animateTo(
+                                0f,
+                                spring(dampingRatio = 0.72f, stiffness = 220f)
+                            )
+                        }
+                        val initialVel = (-velocityY / dragTravelPx()).coerceIn(0f, 4.8f)
+                        playerProgress.animateTo(
+                            targetValue = 1f,
+                            initialVelocity = initialVel,
+                            animationSpec = spring(
+                                dampingRatio = 0.88f,
+                                stiffness = 200f
+                            )
+                        )
+                    }
+                } else {
+                    closePlayer(velocityY)
+                }
+            }
+
+            val handleTopTabSelect: (String) -> Unit = { route ->
+                reopenPlayerAfterSubScreen = false
+                if (isPlayerOpen) {
+                    closePlayer(0f)
+                }
+                navigateToTopTab(navController, route)
+            }
+
+            LaunchedEffect(isOnPlayerSubRoute) {
+                if (!isOnPlayerSubRoute && reopenPlayerAfterSubScreen) {
+                    reopenPlayerAfterSubScreen = false
+                    openPlayer()
+                }
+            }
+
+            BackHandler(enabled = isPlayerOpen && !isOnPlayerSubRoute) {
+                closePlayer(0f)
+            }
 
             // Reactive, hardware-accelerated dynamic album-art mesh backdrop behind the entire app
             DynamicGlassBackdrop(
@@ -263,7 +461,7 @@ fun MainScreen(
                             val selected = currentRoute == item.route
                             NavigationRailItem(
                                 selected = selected,
-                                onClick = { navigateToTopTab(navController, item.route) },
+                                onClick = { handleTopTabSelect(item.route) },
                                 icon = {
                                     Icon(
                                         if (selected) item.selectedIcon else item.unselectedIcon,
@@ -282,27 +480,45 @@ fun MainScreen(
                     contentWindowInsets = WindowInsets(0, 0, 0, 0),
                     snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                     bottomBar = {
-                        if (!isPlayerScreen) {
-                            Column(
-                                modifier = Modifier.background(
-                                    if (glassmorphismEnabled) Color.Transparent
-                                    else MaterialTheme.colorScheme.background
+                        // MiniPlayer stays un-translated in its resting slot so LiquidMorphAnchors
+                        // remain 100% pixel-exact; hides cleanly while the fluid morph overlay is active
+                        // and takes over at exact 0.00px parity with a soft damped liquid settle cushion.
+                        Column {
+                            AnimatedVisibility(
+                                visible = currentSong != null,
+                                enter = slideInVertically(
+                                    StudioMotion.emphasizedEnterSpec(StudioMotion.STANDARD_MS)
+                                ) { it } + fadeIn(
+                                    StudioMotion.emphasizedEnterSpec(StudioMotion.FAST_MS)
+                                ),
+                                exit = slideOutVertically(
+                                    StudioMotion.emphasizedExitSpec(StudioMotion.FAST_MS)
+                                ) { it } + fadeOut(
+                                    StudioMotion.emphasizedExitSpec(StudioMotion.MICRO_MS)
                                 )
                             ) {
-                                AnimatedVisibility(
-                                    visible = currentSong != null,
-                                    enter = slideInVertically(
-                                        StudioMotion.emphasizedEnterSpec(StudioMotion.STANDARD_MS)
-                                    ) { it } + fadeIn(
-                                        StudioMotion.emphasizedEnterSpec(StudioMotion.FAST_MS)
-                                    ),
-                                    exit = slideOutVertically(
-                                        StudioMotion.emphasizedExitSpec(StudioMotion.FAST_MS)
-                                    ) { it } + fadeOut(
-                                        StudioMotion.emphasizedExitSpec(StudioMotion.MICRO_MS)
-                                    )
-                                ) {
-                                    currentSong?.let { song ->
+                                currentSong?.let { song ->
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .then(
+                                                if (shouldShowPlayerOverlay || isLiquidSettling) {
+                                                    Modifier.graphicsLayer {
+                                                        if (shouldShowPlayerOverlay) {
+                                                            alpha = 0f
+                                                        } else {
+                                                            val s = liquidSettle.value
+                                                            scaleX = 1f + 0.018f * s
+                                                            scaleY = 1f - 0.048f * s
+                                                            transformOrigin = TransformOrigin(0.5f, 1f)
+                                                            alpha = 1f
+                                                        }
+                                                    }
+                                                } else {
+                                                    Modifier
+                                                }
+                                            )
+                                    ) {
                                         MiniPlayer(
                                             song = song,
                                             isPlaying = isPlaying,
@@ -311,16 +527,43 @@ fun MainScreen(
                                             onPlayPauseToggle = { viewModel.togglePlayback() },
                                             onNext = { viewModel.playNext() },
                                             onPrevious = { viewModel.playPrevious() },
-                                            onPlayerClick = { navController.navigate(Screen.Player.route) }
+                                            onPlayerClick = openPlayer,
+                                            onVerticalDragDelta = onPlayerDragDelta,
+                                            onVerticalDragEnd = onMiniPlayerDragEnd,
+                                            anchors = morphAnchors
                                         )
                                     }
                                 }
+                            }
 
-                                if (!useNavRail) {
+                            if (!useNavRail) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .onSizeChanged {
+                                            navBarHeightPx = it.height.toFloat()
+                                            morphAnchors.navBarHeightPx = it.height.toFloat()
+                                        }
+                                        .then(
+                                            if (shouldShowPlayerOverlay) {
+                                                Modifier.graphicsLayer {
+                                                    val p = playerProgress.value.coerceIn(0f, 1f)
+                                                    val collapse = 1f - p
+                                                    // Exact same slower bottom-rise curve as the liquid container's bottom edge
+                                                    val bottomProgress = liquidBottomProgress(collapse)
+                                                    val navH = if (navBarHeightPx > 1f) navBarHeightPx else 72.dp.toPx()
+                                                    translationY = (1f - bottomProgress) * navH
+                                                    alpha = liquidSmoothStep(0.03f, 0.48f, bottomProgress)
+                                                }
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                ) {
                                     VragBottomBar(
                                         items = topNavItems,
                                         currentRoute = currentRoute,
-                                        onSelect = { route -> navigateToTopTab(navController, route) }
+                                        onSelect = handleTopTabSelect
                                     )
                                 }
                             }
@@ -342,7 +585,21 @@ fun MainScreen(
                             startDestination = Screen.Home.route,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(innerPadding),
+                                .padding(innerPadding)
+                                .then(
+                                    if (shouldShowPlayerOverlay) {
+                                        Modifier.graphicsLayer {
+                                            val p = playerProgress.value.coerceIn(0f, 1f)
+                                            val depthScale = 1f - 0.04f * p
+                                            scaleX = depthScale
+                                            scaleY = depthScale
+                                            alpha = 1f - 0.24f * p
+                                            transformOrigin = TransformOrigin(0.5f, 0.38f)
+                                        }
+                                    } else {
+                                        Modifier
+                                    }
+                                ),
                             enterTransition = {
                                 fadeIn(StudioMotion.standardSpec(StudioMotion.FAST_MS)) +
                                     scaleIn(StudioMotion.standardSpec(StudioMotion.FAST_MS), initialScale = 0.985f)
@@ -366,16 +623,16 @@ fun MainScreen(
                                     viewModel = viewModel,
                                     onSongClick = { song, list, source ->
                                         viewModel.playFromList(song, list, source)
-                                        navController.navigate(Screen.Player.route)
+                                        openPlayer()
                                     },
                                     onNavigateToSettings = { navController.navigate(Screen.Settings.route) },
                                     onNavigateToEqualizer = { navController.navigate(Screen.Equalizer.route) },
-                                    onNavigateToLibrary = { navigateToTopTab(navController, Screen.Library.route) },
+                                    onNavigateToLibrary = { handleTopTabSelect(Screen.Library.route) },
                                     onNavigateToPlaylists = {
                                         pendingLibraryTab = 1
-                                        navigateToTopTab(navController, Screen.Library.route)
+                                        handleTopTabSelect(Screen.Library.route)
                                     },
-                                    onNavigateToPlayer = { navController.navigate(Screen.Player.route) },
+                                    onNavigateToPlayer = openPlayer,
                                     onNavigateToLiked = { navController.navigate(Screen.Liked.route) }
                                 )
                             }
@@ -386,7 +643,7 @@ fun MainScreen(
                                     viewModel = viewModel,
                                     onSongClick = { song, list, source ->
                                         viewModel.playFromList(song, list, source)
-                                        navController.navigate(Screen.Player.route)
+                                        openPlayer()
                                     }
                                 )
                             }
@@ -400,10 +657,10 @@ fun MainScreen(
                                     onInitialTabConsumed = { pendingLibraryTab = 0 },
                                     onPlayFromList = { song, list, source, playlistId ->
                                         viewModel.playFromList(song, list, source, playlistId)
-                                        navController.navigate(Screen.Player.route)
+                                        openPlayer()
                                     },
                                     onImportAudio = launchAudioImport,
-                                    onNavigateToPlayer = { navController.navigate(Screen.Player.route) }
+                                    onNavigateToPlayer = openPlayer
                                 )
                             }
 
@@ -430,10 +687,10 @@ fun MainScreen(
                                     onBack = { navController.popBackStack() },
                                     onPlayFromList = { song, list, source, playlistId ->
                                         viewModel.playFromList(song, list, source, playlistId)
-                                        navController.navigate(Screen.Player.route)
+                                        openPlayer()
                                     },
                                     onImportAudio = launchAudioImport,
-                                    onNavigateToPlayer = { navController.navigate(Screen.Player.route) }
+                                    onNavigateToPlayer = openPlayer
                                 )
                             }
 
@@ -443,7 +700,7 @@ fun MainScreen(
                                     viewModel = viewModel,
                                     onSongClick = { song, list, source ->
                                         viewModel.playFromList(song, list, source)
-                                        navController.navigate(Screen.Player.route)
+                                        openPlayer()
                                     }
                                 )
                             }
@@ -509,64 +766,6 @@ fun MainScreen(
                             }
 
                             composable(
-                                route = Screen.Player.route,
-                                enterTransition = {
-                                    slideInVertically(StudioMotion.emphasizedEnterSpec()) { (it * 0.24f).toInt() } +
-                                        scaleIn(StudioMotion.emphasizedEnterSpec(), initialScale = 0.93f) +
-                                        fadeIn(StudioMotion.emphasizedEnterSpec(240))
-                                },
-                                exitTransition = {
-                                    slideOutVertically(StudioMotion.emphasizedExitSpec()) { (it * 0.24f).toInt() } +
-                                        scaleOut(StudioMotion.emphasizedExitSpec(), targetScale = 0.94f) +
-                                        fadeOut(StudioMotion.emphasizedExitSpec(180))
-                                },
-                                popEnterTransition = {
-                                    fadeIn(StudioMotion.standardSpec(StudioMotion.FAST_MS))
-                                },
-                                popExitTransition = {
-                                    slideOutVertically(StudioMotion.emphasizedExitSpec()) { (it * 0.24f).toInt() } +
-                                        scaleOut(StudioMotion.emphasizedExitSpec(), targetScale = 0.94f) +
-                                        fadeOut(StudioMotion.emphasizedExitSpec(180))
-                                }
-                            ) {
-                                val likedSongs by viewModel.likedSongs.collectAsState()
-                                val repeatMode by viewModel.repeatMode.collectAsState()
-                                val shuffleModeEnabled by viewModel.shuffleModeEnabled.collectAsState()
-                                val playbackSpeed by viewModel.playbackSpeed.collectAsState()
-                                val queueSource by viewModel.activeQueueSource.collectAsState()
-                                val sleepRemaining by viewModel.sleepTimerRemainingMs.collectAsState()
-                                val sleepAfterTrack by viewModel.sleepAfterCurrentTrack.collectAsState()
-
-                                PlayerContent(
-                                    song = currentSong,
-                                    isPlaying = isPlaying,
-                                    queueSource = queueSource,
-                                    isLiked = currentSong?.let { it.id in likedSongs } == true,
-                                    repeatMode = repeatMode,
-                                    shuffleModeEnabled = shuffleModeEnabled,
-                                    playbackSpeed = playbackSpeed,
-                                    showCovers = showCovers,
-                                    sleepTimerRemainingMs = sleepRemaining,
-                                    sleepAfterCurrentTrack = sleepAfterTrack,
-                                    mediaControllerProvider = { viewModel.mediaController },
-                                    onPlayPauseToggle = { viewModel.togglePlayback() },
-                                    onNext = { viewModel.playNext() },
-                                    onPrevious = { viewModel.playPrevious() },
-                                    onSeek = { viewModel.seekTo(it) },
-                                    onLikeToggle = { currentSong?.let { viewModel.toggleLike(it.id) } },
-                                    onRepeatToggle = { viewModel.toggleRepeatMode() },
-                                    onShuffleToggle = { viewModel.toggleShuffleMode() },
-                                    onSpeedChange = { viewModel.setPlaybackSpeed(it) },
-                                    onAddToPlaylist = { currentSong?.let { viewModel.requestAddToPlaylist(it) } },
-                                    onShowTrackInfo = { currentSong?.let { viewModel.showSongInfo(it) } },
-                                    onNavigateToQueue = { navController.navigate(Screen.Queue.route) },
-                                    onNavigateToEqualizer = { navController.navigate(Screen.Equalizer.route) },
-                                    onNavigateToSleepTimer = { navController.navigate(Screen.SleepTimer.route) },
-                                    onBack = { navController.popBackStack() }
-                                )
-                            }
-
-                            composable(
                                 route = Screen.Queue.route,
                                 enterTransition = {
                                     slideInHorizontally(StudioMotion.emphasizedEnterSpec(StudioMotion.STANDARD_MS)) { it / 5 } +
@@ -598,6 +797,58 @@ fun MainScreen(
                         }
                     }
                 }
+            }
+
+            // Full-screen interactive Now Playing overlay sheet gliding 1:1 above NavHost & bottom dock
+            if (shouldShowPlayerOverlay) {
+                val likedSongs by viewModel.likedSongs.collectAsState()
+                val repeatMode by viewModel.repeatMode.collectAsState()
+                val shuffleModeEnabled by viewModel.shuffleModeEnabled.collectAsState()
+                val playbackSpeed by viewModel.playbackSpeed.collectAsState()
+                val queueSource by viewModel.activeQueueSource.collectAsState()
+                val sleepRemaining by viewModel.sleepTimerRemainingMs.collectAsState()
+                val sleepAfterTrack by viewModel.sleepAfterCurrentTrack.collectAsState()
+
+                val openSubScreenFromPlayer: (String) -> Unit = { route ->
+                    reopenPlayerAfterSubScreen = true
+                    isPlayerOpen = false
+                    scope.launch { playerProgress.snapTo(0f) }
+                    navController.navigate(route)
+                }
+
+                PlayerContent(
+                    song = currentSong,
+                    isPlaying = isPlaying,
+                    queueSource = queueSource,
+                    isLiked = currentSong?.let { it.id in likedSongs } == true,
+                    repeatMode = repeatMode,
+                    shuffleModeEnabled = shuffleModeEnabled,
+                    playbackSpeed = playbackSpeed,
+                    showCovers = showCovers,
+                    sleepTimerRemainingMs = sleepRemaining,
+                    sleepAfterCurrentTrack = sleepAfterTrack,
+                    mediaControllerProvider = { viewModel.mediaController },
+                    onPlayPauseToggle = { viewModel.togglePlayback() },
+                    onNext = { viewModel.playNext() },
+                    onPrevious = { viewModel.playPrevious() },
+                    onSeek = { viewModel.seekTo(it) },
+                    onLikeToggle = { currentSong?.let { viewModel.toggleLike(it.id) } },
+                    onRepeatToggle = { viewModel.toggleRepeatMode() },
+                    onShuffleToggle = { viewModel.toggleShuffleMode() },
+                    onSpeedChange = { viewModel.setPlaybackSpeed(it) },
+                    onAddToPlaylist = { currentSong?.let { viewModel.requestAddToPlaylist(it) } },
+                    onShowTrackInfo = { currentSong?.let { viewModel.showSongInfo(it) } },
+                    onNavigateToQueue = { openSubScreenFromPlayer(Screen.Queue.route) },
+                    onNavigateToEqualizer = { openSubScreenFromPlayer(Screen.Equalizer.route) },
+                    onNavigateToSleepTimer = { openSubScreenFromPlayer(Screen.SleepTimer.route) },
+                    onBack = { closePlayer(0f) },
+                    anchors = morphAnchors,
+                    expandProgress = { playerProgress.value },
+                    dragVelocityNorm = { dragVelocityNorm.value },
+                    liquidSettle = { liquidSettle.value },
+                    onVerticalDragDelta = onPlayerDragDelta,
+                    onVerticalDragEnd = onPlayerDragEnd
+                )
             }
         }
 
@@ -831,9 +1082,33 @@ private fun VragBottomBar(
     }
 }
 
+private val TOP_LEVEL_ROUTES = setOf(
+    Screen.Home.route,
+    Screen.Search.route,
+    Screen.Library.route,
+    Screen.Profile.route
+)
+
 private fun navigateToTopTab(navController: NavHostController, route: String) {
+    val currentRoute = navController.currentBackStackEntry?.destination?.route
+    if (route == Screen.Home.route) {
+        // Exit Settings or any nested screen directly back to the main Home menu
+        val popped = navController.popBackStack(Screen.Home.route, inclusive = false)
+        if (!popped && currentRoute != Screen.Home.route) {
+            navController.navigate(Screen.Home.route) {
+                popUpTo(navController.graph.startDestinationId) {
+                    inclusive = false
+                    saveState = false
+                }
+                launchSingleTop = true
+                restoreState = false
+            }
+        }
+        return
+    }
+    val fromTopTab = currentRoute in TOP_LEVEL_ROUTES
     navController.navigate(route) {
-        popUpTo(Screen.Home.route) { saveState = true }
+        popUpTo(Screen.Home.route) { saveState = fromTopTab }
         launchSingleTop = true
         restoreState = true
     }

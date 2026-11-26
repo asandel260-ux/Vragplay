@@ -129,6 +129,26 @@ fun SearchContent(
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val fieldShape = RoundedCornerShape(16.dp)
 
+    val onPlayNextSong: (Song) -> Unit = remember(viewModel) { { s -> viewModel.playNextInQueue(s) } }
+    val onAddToQueueSong: (Song) -> Unit = remember(viewModel) { { s -> viewModel.addToQueue(s) } }
+    val onToggleLikeSong: (Song) -> Unit = remember(viewModel) { { s -> viewModel.toggleLike(s.id) } }
+    val onAddToPlaylistSong: (Song) -> Unit = remember(viewModel) { { s -> viewModel.requestAddToPlaylist(s) } }
+    val onShowInfoSong: (Song) -> Unit = remember(viewModel) { { s -> viewModel.showSongInfo(s) } }
+    val onFoundSongClick: (Song) -> Unit = remember(viewModel, searchPlayedSongs, onSongClick) {
+        { s ->
+            viewModel.addRecentSearch(s.title)
+            viewModel.registerSearchPlayedSong(s.id)
+            onSongClick(s, searchPlayedSongs, "Search")
+        }
+    }
+    val onResultSongClick: (Song) -> Unit = remember(viewModel, query, filteredSongs, onSongClick) {
+        { s ->
+            viewModel.addRecentSearch(query)
+            viewModel.registerSearchPlayedSong(s.id)
+            onSongClick(s, filteredSongs, "Search")
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -381,7 +401,7 @@ fun SearchContent(
                         }
                         items(
                             items = searchPlayedSongs,
-                            key = { "found_${it.id}" },
+                            key = { it.id },
                             contentType = { "song_row" }
                         ) { song ->
                             val isCurrent = currentSong?.id == song.id
@@ -391,28 +411,19 @@ fun SearchContent(
                                 isPlaying = isCurrent && isPlaying,
                                 isLiked = song.id in likedSongs,
                                 showCovers = showCovers,
-                                onClick = {
-                                    viewModel.addRecentSearch(song.title)
-                                    viewModel.registerSearchPlayedSong(song.id)
-                                    onSongClick(song, searchPlayedSongs, "Search")
-                                },
-                                onPlayNext = { viewModel.playNextInQueue(song) },
-                                onAddToQueue = { viewModel.addToQueue(song) },
-                                onToggleLike = { viewModel.toggleLike(song.id) },
-                                onAddToPlaylist = { viewModel.requestAddToPlaylist(song) },
-                                onShowInfo = { viewModel.showSongInfo(song) }
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(start = 84.dp, end = 20.dp),
-                                thickness = 0.5.dp,
-                                color = MaterialTheme.colorScheme.outlineVariant
+                                onClick = onFoundSongClick,
+                                onPlayNext = onPlayNextSong,
+                                onAddToQueue = onAddToQueueSong,
+                                onToggleLike = onToggleLikeSong,
+                                onAddToPlaylist = onAddToPlaylistSong,
+                                onShowInfo = onShowInfoSong
                             )
                         }
                     }
                 } else {
                     items(
                         items = filteredSongs,
-                        key = { "res_${it.id}" },
+                        key = { it.id },
                         contentType = { "song_row" }
                     ) { song ->
                         val isCurrent = currentSong?.id == song.id
@@ -422,21 +433,12 @@ fun SearchContent(
                             isPlaying = isCurrent && isPlaying,
                             isLiked = song.id in likedSongs,
                             showCovers = showCovers,
-                            onClick = {
-                                viewModel.addRecentSearch(query)
-                                viewModel.registerSearchPlayedSong(song.id)
-                                onSongClick(song, filteredSongs, "Search")
-                            },
-                            onPlayNext = { viewModel.playNextInQueue(song) },
-                            onAddToQueue = { viewModel.addToQueue(song) },
-                            onToggleLike = { viewModel.toggleLike(song.id) },
-                            onAddToPlaylist = { viewModel.requestAddToPlaylist(song) },
-                            onShowInfo = { viewModel.showSongInfo(song) }
-                        )
-                        HorizontalDivider(
-                            modifier = Modifier.padding(start = 84.dp, end = 20.dp),
-                            thickness = 0.5.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant
+                            onClick = onResultSongClick,
+                            onPlayNext = onPlayNextSong,
+                            onAddToQueue = onAddToQueueSong,
+                            onToggleLike = onToggleLikeSong,
+                            onAddToPlaylist = onAddToPlaylistSong,
+                            onShowInfo = onShowInfoSong
                         )
                     }
                 }

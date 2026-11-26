@@ -40,12 +40,29 @@ fun HairlineProgressTrack(
     height: Dp = 2.dp,
     modifier: Modifier = Modifier
 ) {
-    val clamped = progress.coerceIn(0f, 1f)
+    HairlineProgressTrack(
+        progressProvider = { progress },
+        activeColor = activeColor,
+        trackColor = trackColor,
+        height = height,
+        modifier = modifier
+    )
+}
+
+@Composable
+fun HairlineProgressTrack(
+    progressProvider: () -> Float,
+    activeColor: Color = MaterialTheme.colorScheme.primary,
+    trackColor: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+    height: Dp = 2.dp,
+    modifier: Modifier = Modifier
+) {
     Canvas(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
     ) {
+        val clamped = progressProvider().coerceIn(0f, 1f)
         val radius = CornerRadius(size.height / 2f, size.height / 2f)
         drawRoundRect(
             color = trackColor,

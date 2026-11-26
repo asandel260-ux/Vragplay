@@ -60,6 +60,8 @@ data class Song(
 
     val durationFormatted: String = formatDurationFast(duration)
 
+    val subtitleFormatted: String = "$artist · $durationFormatted"
+
     val artworkKey: String = if (album.isNotBlank()) album else title
 }
 

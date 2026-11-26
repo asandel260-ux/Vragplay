@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
@@ -43,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -72,6 +74,9 @@ fun MiniPlayer(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onPlayerClick: () -> Unit,
+    onVerticalDragDelta: ((Float) -> Unit)? = null,
+    onVerticalDragEnd: ((Float) -> Unit)? = null,
+    anchors: LiquidMorphAnchors? = null,
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
@@ -101,9 +106,16 @@ fun MiniPlayer(
 
     val shape = RoundedCornerShape(if (glassEnabled) 18.dp else 14.dp)
 
+    val canCaptureAnchor: () -> Boolean = { abs(dragOffset.value) < 0.5f && !isPressed }
+
     val gestureModifier = modifier
         .fillMaxWidth()
         .padding(horizontal = 12.dp, vertical = 6.dp)
+        .then(
+            if (anchors != null) {
+                Modifier.captureLiquidAnchor({ anchors.rootOrigin() }, anchors.miniCard, canCaptureAnchor)
+            } else Modifier
+        )
         .graphicsLayer {
             val dx = dragOffset.value
             val dragRatio = (abs(dx) / 160f).coerceIn(0f, 1f)
@@ -150,6 +162,25 @@ fun MiniPlayer(
                 }
             )
         }
+        .then(
+            if (onVerticalDragDelta != null && onVerticalDragEnd != null) {
+                Modifier.pointerInput(Unit) {
+                    val velocityTracker = VelocityTracker()
+                    detectVerticalDragGestures(
+                        onDragStart = { velocityTracker.resetTracking() },
+                        onDragEnd = { onVerticalDragEnd(velocityTracker.calculateVelocity().y) },
+                        onDragCancel = { onVerticalDragEnd(0f) },
+                        onVerticalDrag = { change, dragAmount ->
+                            change.consume()
+                            velocityTracker.addPosition(change.uptimeMillis, change.position)
+                            onVerticalDragDelta(dragAmount)
+                        }
+                    )
+                }
+            } else {
+                Modifier
+            }
+        )
         .testTag("mini_player_bar")
 
     val innerContent: @Composable () -> Unit = {
@@ -171,12 +202,26 @@ fun MiniPlayer(
                     sizePx = 112,
                     iconSize = 18.dp,
                     shape = RoundedCornerShape(9.dp),
-                    modifier = Modifier.size(44.dp)
+                    modifier = Modifier
+                        .size(44.dp)
+                        .then(
+                            if (anchors != null) {
+                                Modifier.captureLiquidAnchor({ anchors.rootOrigin() }, anchors.miniArt, canCaptureAnchor)
+                            } else Modifier
+                        )
                 )
 
                 Spacer(modifier = Modifier.width(12.dp))
 
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .then(
+                            if (anchors != null) {
+                                Modifier.captureLiquidAnchor({ anchors.rootOrigin() }, anchors.miniText, canCaptureAnchor)
+                            } else Modifier
+                        )
+                ) {
                     Text(
                         text = song.title,
                         style = MaterialTheme.typography.titleSmall,
@@ -198,6 +243,11 @@ fun MiniPlayer(
                     onClick = onPlayPauseToggle,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
+                        .then(
+                            if (anchors != null) {
+                                Modifier.captureLiquidAnchor({ anchors.rootOrigin() }, anchors.miniPlay, canCaptureAnchor)
+                            } else Modifier
+                        )
                         .testTag("mini_player_play_pause")
                 ) {
                     Icon(
@@ -212,6 +262,11 @@ fun MiniPlayer(
                     onClick = onNext,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
+                        .then(
+                            if (anchors != null) {
+                                Modifier.captureLiquidAnchor({ anchors.rootOrigin() }, anchors.miniNext, canCaptureAnchor)
+                            } else Modifier
+                        )
                         .testTag("mini_player_next")
                 ) {
                     Icon(
@@ -223,12 +278,22 @@ fun MiniPlayer(
                 }
             }
 
-            MiniPlayerProgressBar(
-                songId = song.id,
-                isPlaying = isPlaying,
-                durationMs = song.duration,
-                mediaControllerProvider = mediaControllerProvider
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (anchors != null) {
+                            Modifier.captureLiquidAnchor({ anchors.rootOrigin() }, anchors.miniProgress, canCaptureAnchor)
+                        } else Modifier
+                    )
+            ) {
+                MiniPlayerProgressBar(
+                    songId = song.id,
+                    isPlaying = isPlaying,
+                    durationMs = song.duration,
+                    mediaControllerProvider = mediaControllerProvider
+                )
+            }
         }
     }
 
@@ -294,12 +359,11 @@ private fun MiniPlayerProgressBar(
         }
     }
 
-    val progress = if (resolvedDuration > 0L) {
-        (positionMs.toFloat() / resolvedDuration.toFloat()).coerceIn(0f, 1f)
-    } else 0f
-
     HairlineProgressTrack(
-        progress = progress,
+        progressProvider = {
+            val dur = resolvedDuration
+            if (dur > 0L) (positionMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f) else 0f
+        },
         activeColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.90f),
         trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f),
         height = 2.dp

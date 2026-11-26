@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,17 +12,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,11 +31,8 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -62,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,11 +68,13 @@ import androidx.compose.ui.unit.dp
 import com.example.data.Song
 import com.example.ui.MusicViewModel
 import com.example.ui.Playlist
-import com.example.ui.components.EditorialPill
 import com.example.ui.components.StudioSongRow
 import com.example.ui.theme.GlassAlertDialog
+import com.example.ui.theme.GlassLevel
+import com.example.ui.theme.LocalGlassEnabled
 import com.example.ui.theme.glassMenuContainerColor
 import com.example.ui.theme.glassScreenBackground
+import com.example.ui.theme.liquidGlass
 
 @Composable
 fun LibraryContent(
@@ -117,24 +118,39 @@ fun LibraryContent(
     }
 
     val tabs = remember {
-        listOf("Songs", "Playlists", "Albums", "Artists", "Favorites", "Folders", "Genres", "Years")
+        listOf("Songs", "Playlists", "Albums", "Artists", "Favorites", "Folders")
     }
+    val safeTabIndex = selectedTabIndex.coerceIn(0, tabs.lastIndex)
 
     val albums by remember(songs) { derivedStateOf { songs.groupBy { it.album } } }
     val albumPairs by remember(songs) {
         derivedStateOf { albums.entries.map { it.key to it.value }.chunked(2) }
     }
     val artists by remember(songs) { derivedStateOf { songs.groupBy { it.artist } } }
+    val artistEntries by remember(songs) { derivedStateOf { artists.entries.toList() } }
     val folders by remember(songs) { derivedStateOf { songs.groupBy { it.folderName } } }
-    val genres by remember(songs) { derivedStateOf { songs.groupBy { it.genre } } }
-    val years by remember(songs) {
-        derivedStateOf { songs.groupBy { it.year.toString() }.filterKeys { it != "0" } }
-    }
+    val folderEntries by remember(songs) { derivedStateOf { folders.entries.toList() } }
     val favSongs by remember(songs, likedSongs) {
         derivedStateOf { songs.filter { it.id in likedSongs } }
     }
 
-    val activePlaylist = if (!isLikedSection && selectedTabIndex == 1 && selectedGroupKey != null) {
+    // Remembered stable action callbacks so LazyColumn rows allocate ZERO closures per item
+    val onPlayNextSong: (Song) -> Unit = remember(viewModel) { { s -> viewModel.playNextInQueue(s) } }
+    val onAddToQueueSong: (Song) -> Unit = remember(viewModel) { { s -> viewModel.addToQueue(s) } }
+    val onToggleLikeSong: (Song) -> Unit = remember(viewModel) { { s -> viewModel.toggleLike(s.id) } }
+    val onAddToPlaylistSong: (Song) -> Unit = remember(viewModel) { { s -> viewModel.requestAddToPlaylist(s) } }
+    val onShowInfoSong: (Song) -> Unit = remember(viewModel) { { s -> viewModel.showSongInfo(s) } }
+    val onPlayAllSong: (Song) -> Unit = remember(songs, onPlayFromList) {
+        { s -> onPlayFromList(s, songs, "Library", null) }
+    }
+    val onPlayLikedSectionSong: (Song) -> Unit = remember(songs, onPlayFromList) {
+        { s -> onPlayFromList(s, songs, "Favorites", null) }
+    }
+    val onPlayFavTabSong: (Song) -> Unit = remember(favSongs, onPlayFromList) {
+        { s -> onPlayFromList(s, favSongs, "Favorites", null) }
+    }
+
+    val activePlaylist = if (!isLikedSection && safeTabIndex == 1 && selectedGroupKey != null) {
         playlists.find { it.id == selectedGroupKey }
     } else null
 
@@ -187,7 +203,7 @@ fun LibraryContent(
                 }
                 items(
                     items = songs,
-                    key = { "liked_${it.id}" },
+                    key = { it.id },
                     contentType = { "song_row" }
                 ) { song ->
                     val isCurrent = currentSong?.id == song.id
@@ -197,14 +213,13 @@ fun LibraryContent(
                         isPlaying = isCurrent && isPlaying,
                         isLiked = true,
                         showCovers = showCovers,
-                        onClick = { onPlayFromList(song, songs, "Favorites", null) },
-                        onPlayNext = { viewModel.playNextInQueue(song) },
-                        onAddToQueue = { viewModel.addToQueue(song) },
-                        onToggleLike = { viewModel.toggleLike(song.id) },
-                        onAddToPlaylist = { viewModel.requestAddToPlaylist(song) },
-                        onShowInfo = { viewModel.showSongInfo(song) }
+                        onClick = onPlayLikedSectionSong,
+                        onPlayNext = onPlayNextSong,
+                        onAddToQueue = onAddToQueueSong,
+                        onToggleLike = onToggleLikeSong,
+                        onAddToPlaylist = onAddToPlaylistSong,
+                        onShowInfo = onShowInfoSong
                     )
-                    RowDivider()
                 }
             } else {
                 item(key = "liked_empty") {
@@ -216,13 +231,11 @@ fun LibraryContent(
                 }
             }
         } else if (selectedGroupKey != null) {
-            val groupSongs = when (selectedTabIndex) {
+            val groupSongs = when (safeTabIndex) {
                 1 -> activePlaylist?.let { viewModel.resolvePlaylistSongs(it) } ?: emptyList()
                 2 -> albums[selectedGroupKey] ?: emptyList()
                 3 -> artists[selectedGroupKey] ?: emptyList()
                 5 -> folders[selectedGroupKey] ?: emptyList()
-                6 -> genres[selectedGroupKey] ?: emptyList()
-                7 -> years[selectedGroupKey] ?: emptyList()
                 else -> emptyList()
             }
             val groupDisplayName = activePlaylist?.name ?: selectedGroupKey.orEmpty()
@@ -276,9 +289,16 @@ fun LibraryContent(
                     )
                 }
             } else {
+                val activePlaylistId = activePlaylist?.id
+                val onPlayGroupSong: (Song) -> Unit = { s ->
+                    onPlayFromList(s, groupSongs, groupDisplayName, activePlaylistId)
+                }
+                val onRemoveGroupSong: ((Song) -> Unit)? = activePlaylistId?.let { plId ->
+                    { s -> viewModel.removeSongFromPlaylist(plId, s.id) }
+                }
                 items(
                     items = groupSongs,
-                    key = { "group_${selectedGroupKey}_${it.id}" },
+                    key = { it.id },
                     contentType = { "song_row" }
                 ) { song ->
                     val isCurrent = currentSong?.id == song.id
@@ -288,40 +308,29 @@ fun LibraryContent(
                         isPlaying = isCurrent && isPlaying,
                         isLiked = song.id in likedSongs,
                         showCovers = showCovers,
-                        onClick = { onPlayFromList(song, groupSongs, groupDisplayName, activePlaylist?.id) },
-                        onPlayNext = { viewModel.playNextInQueue(song) },
-                        onAddToQueue = { viewModel.addToQueue(song) },
-                        onToggleLike = { viewModel.toggleLike(song.id) },
-                        onAddToPlaylist = { viewModel.requestAddToPlaylist(song) },
-                        onShowInfo = { viewModel.showSongInfo(song) },
-                        onRemoveFromPlaylist = activePlaylist?.let { pl ->
-                            { viewModel.removeSongFromPlaylist(pl.id, song.id) }
-                        }
+                        onClick = onPlayGroupSong,
+                        onPlayNext = onPlayNextSong,
+                        onAddToQueue = onAddToQueueSong,
+                        onToggleLike = onToggleLikeSong,
+                        onAddToPlaylist = onAddToPlaylistSong,
+                        onShowInfo = onShowInfoSong,
+                        onRemoveFromPlaylist = onRemoveGroupSong
                     )
-                    RowDivider()
                 }
             }
         } else {
             item(key = "library_tabs") {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    itemsIndexed(tabs) { idx, label ->
-                        EditorialPill(
-                            label = label,
-                            selected = selectedTabIndex == idx,
-                            onClick = {
-                                selectedTabIndex = idx
-                                selectedGroupKey = null
-                            },
-                            modifier = Modifier.testTag("library_tab_${label.lowercase()}")
-                        )
+                LibraryCategoryMatrix(
+                    tabs = tabs,
+                    selectedIndex = safeTabIndex,
+                    onSelect = { idx ->
+                        selectedTabIndex = idx
+                        selectedGroupKey = null
                     }
-                }
+                )
             }
 
-            when (selectedTabIndex) {
+            when (safeTabIndex) {
                 0 -> { // Songs
                     item(key = "tracks_toolbar") {
                         SortAndPlayToolbar(
@@ -341,7 +350,7 @@ fun LibraryContent(
                     }
                     items(
                         items = songs,
-                        key = { "all_${it.id}" },
+                        key = { it.id },
                         contentType = { "song_row" }
                     ) { song ->
                         val isCurrent = currentSong?.id == song.id
@@ -351,14 +360,13 @@ fun LibraryContent(
                             isPlaying = isCurrent && isPlaying,
                             isLiked = song.id in likedSongs,
                             showCovers = showCovers,
-                            onClick = { onPlayFromList(song, songs, "Library", null) },
-                            onPlayNext = { viewModel.playNextInQueue(song) },
-                            onAddToQueue = { viewModel.addToQueue(song) },
-                            onToggleLike = { viewModel.toggleLike(song.id) },
-                            onAddToPlaylist = { viewModel.requestAddToPlaylist(song) },
-                            onShowInfo = { viewModel.showSongInfo(song) }
+                            onClick = onPlayAllSong,
+                            onPlayNext = onPlayNextSong,
+                            onAddToQueue = onAddToQueueSong,
+                            onToggleLike = onToggleLikeSong,
+                            onAddToPlaylist = onAddToPlaylistSong,
+                            onShowInfo = onShowInfoSong
                         )
-                        RowDivider()
                     }
                 }
 
@@ -448,7 +456,7 @@ fun LibraryContent(
                 }
 
                 3 -> { // Artists — Circular Editorial Artist Portraits!
-                    items(artists.entries.toList(), key = { "artist_${it.key}" }) { (artist, list) ->
+                    items(artistEntries, key = { "artist_${it.key}" }, contentType = { "artist_row" }) { (artist, list) ->
                         ArtistPortraitRow(
                             artist = artist,
                             songs = list,
@@ -480,7 +488,7 @@ fun LibraryContent(
                         }
                         items(
                             items = favSongs,
-                            key = { "fav_${it.id}" },
+                            key = { it.id },
                             contentType = { "song_row" }
                         ) { song ->
                             val isCurrent = currentSong?.id == song.id
@@ -490,20 +498,19 @@ fun LibraryContent(
                                 isPlaying = isCurrent && isPlaying,
                                 isLiked = true,
                                 showCovers = showCovers,
-                                onClick = { onPlayFromList(song, favSongs, "Favorites", null) },
-                                onPlayNext = { viewModel.playNextInQueue(song) },
-                                onAddToQueue = { viewModel.addToQueue(song) },
-                                onToggleLike = { viewModel.toggleLike(song.id) },
-                                onAddToPlaylist = { viewModel.requestAddToPlaylist(song) },
-                                onShowInfo = { viewModel.showSongInfo(song) }
+                                onClick = onPlayFavTabSong,
+                                onPlayNext = onPlayNextSong,
+                                onAddToQueue = onAddToQueueSong,
+                                onToggleLike = onToggleLikeSong,
+                                onAddToPlaylist = onAddToPlaylistSong,
+                                onShowInfo = onShowInfoSong
                             )
-                            RowDivider()
                         }
                     }
                 }
 
                 5 -> { // Folders
-                    items(folders.entries.toList(), key = { "folder_${it.key}" }) { (folder, list) ->
+                    items(folderEntries, key = { "folder_${it.key}" }, contentType = { "folder_row" }) { (folder, list) ->
                         GroupCollectionRow(
                             title = folder,
                             subtitle = "${list.size} ${if (list.size == 1) "song" else "songs"}",
@@ -512,43 +519,6 @@ fun LibraryContent(
                             onClick = { selectedGroupKey = folder }
                         )
                         RowDivider()
-                    }
-                }
-
-                6 -> { // Genres
-                    items(genres.entries.toList(), key = { "genre_${it.key}" }) { (genre, list) ->
-                        GroupCollectionRow(
-                            title = genre,
-                            subtitle = "${list.size} ${if (list.size == 1) "song" else "songs"}",
-                            count = list.size,
-                            icon = Icons.Default.Category,
-                            onClick = { selectedGroupKey = genre }
-                        )
-                        RowDivider()
-                    }
-                }
-
-                7 -> { // Years
-                    val sortedYears = years.entries.sortedByDescending { it.key }
-                    if (sortedYears.isEmpty()) {
-                        item(key = "years_empty") {
-                            LibraryEmptyState(
-                                icon = Icons.Default.CalendarMonth,
-                                title = "No Years Found",
-                                subtitle = "Songs with year metadata appear here."
-                            )
-                        }
-                    } else {
-                        items(sortedYears, key = { "year_${it.key}" }) { (year, list) ->
-                            GroupCollectionRow(
-                                title = year,
-                                subtitle = "${list.size} ${if (list.size == 1) "song" else "songs"}",
-                                count = list.size,
-                                icon = Icons.Default.CalendarMonth,
-                                onClick = { selectedGroupKey = year }
-                            )
-                            RowDivider()
-                        }
                     }
                 }
             }
@@ -724,6 +694,88 @@ fun LibraryContent(
                 TextButton(onClick = { playlistForAddingSongs = null }) { Text("Cancel") }
             }
         )
+    }
+}
+
+@Composable
+private fun LibraryCategoryMatrix(
+    tabs: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit
+) {
+    val glassEnabled = LocalGlassEnabled.current
+    val shape = RoundedCornerShape(10.dp)
+    val borderColor = MaterialTheme.colorScheme.outlineVariant
+    val containerModifier = if (glassEnabled) {
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 10.dp)
+            .liquidGlass(shape = shape, level = GlassLevel.Subtle)
+    } else {
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 10.dp)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(1.dp, borderColor, shape)
+    }
+
+    Column(modifier = containerModifier) {
+        val rows = remember(tabs) { tabs.chunked(3) }
+        rows.forEachIndexed { rowIdx, rowLabels ->
+            if (rowIdx > 0) {
+                HorizontalDivider(thickness = 1.dp, color = borderColor)
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+            ) {
+                rowLabels.forEachIndexed { colIdx, label ->
+                    val globalIndex = rowIdx * 3 + colIdx
+                    val selected = selectedIndex == globalIndex
+                    if (colIdx > 0) {
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .fillMaxHeight()
+                                .background(borderColor)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                            .background(
+                                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                else Color.Transparent
+                            )
+                            .clickable { onSelect(globalIndex) }
+                            .testTag("library_tab_${label.lowercase()}"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (selected) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .height(2.5.dp)
+                                    .background(MaterialTheme.colorScheme.primary)
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

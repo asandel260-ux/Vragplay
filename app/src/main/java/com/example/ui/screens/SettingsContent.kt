@@ -1,8 +1,11 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,7 +31,6 @@ import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -45,19 +47,25 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import android.graphics.Color as AndroidColor
 import com.example.ui.MusicViewModel
 import com.example.ui.components.EditorialPill
 import com.example.ui.theme.CuratedAccentPresets
@@ -159,22 +167,29 @@ fun SettingsContent(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text("Accent", style = MaterialTheme.typography.titleSmall)
-                            TextButton(onClick = { showCustomHexDialog = true }) {
+                            TextButton(
+                                onClick = { showCustomHexDialog = true },
+                                modifier = Modifier.testTag("settings_color_picker_button")
+                            ) {
                                 Icon(Icons.Default.Palette, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Custom")
+                                Text("Color Picker")
                             }
                         }
 
+                        val isPresetSelected = CuratedAccentPresets.any {
+                            accentColor.toHexUpper() == it.primary.toHexUpper()
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             CuratedAccentPresets.forEach { preset ->
                                 val isSelected = accentColor.toHexUpper() == preset.primary.toHexUpper()
                                 Box(
                                     modifier = Modifier
-                                        .size(40.dp)
+                                        .size(38.dp)
                                         .clip(CircleShape)
                                         .background(preset.primary)
                                         .border(
@@ -196,6 +211,44 @@ fun SettingsContent(
                                         )
                                     }
                                 }
+                            }
+                            // Spectrum Color Picker Wheel Button
+                            val rainbowBrush = remember {
+                                Brush.sweepGradient(
+                                    listOf(
+                                        Color(0xFFFF2D55),
+                                        Color(0xFFFF9500),
+                                        Color(0xFFFFCC00),
+                                        Color(0xFF34C759),
+                                        Color(0xFF00C7BE),
+                                        Color(0xFF007AFF),
+                                        Color(0xFFAF52DE),
+                                        Color(0xFFFF2D55)
+                                    )
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(rainbowBrush)
+                                    .border(
+                                        width = if (!isPresetSelected) 2.5.dp else 1.dp,
+                                        color = if (!isPresetSelected) MaterialTheme.colorScheme.onSurface
+                                        else MaterialTheme.colorScheme.outline,
+                                        shape = CircleShape
+                                    )
+                                    .clickable { showCustomHexDialog = true }
+                                    .testTag("accent_color_wheel"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                        .background(if (!isPresetSelected) accentColor else MaterialTheme.colorScheme.surface)
+                                        .border(1.dp, Color.White.copy(alpha = 0.8f), CircleShape)
+                                )
                             }
                         }
                     }
@@ -319,56 +372,221 @@ fun SettingsContent(
     }
 
     if (showCustomHexDialog) {
-        var hexInput by remember { mutableStateOf(accentColor.toHexUpper()) }
-        val parsed = remember(hexInput) {
-            try {
-                val clean = if (hexInput.startsWith("#")) hexInput else "#$hexInput"
-                if (clean.length == 7) Color(android.graphics.Color.parseColor(clean)) else null
-            } catch (_: Exception) {
-                null
+        AccentColorPickerDialog(
+            initialColor = accentColor,
+            onDismiss = { showCustomHexDialog = false },
+            onApply = { picked ->
+                viewModel.setAccentColor(picked)
+                showCustomHexDialog = false
             }
-        }
+        )
+    }
+}
 
-        GlassAlertDialog(
-            onDismissRequest = { showCustomHexDialog = false },
-            title = { Text("Custom Color") },
-            text = {
+@Composable
+private fun AccentColorPickerDialog(
+    initialColor: Color,
+    onDismiss: () -> Unit,
+    onApply: (Color) -> Unit
+) {
+    val initialHsv = remember(initialColor) {
+        FloatArray(3).also { AndroidColor.colorToHSV(initialColor.toArgb(), it) }
+    }
+    var hue by remember { mutableFloatStateOf(initialHsv[0]) }
+    var sat by remember { mutableFloatStateOf(initialHsv[1].coerceIn(0f, 1f)) }
+    var value by remember { mutableFloatStateOf(initialHsv[2].coerceIn(0f, 1f)) }
+
+    val selectedColor = remember(hue, sat, value) {
+        Color(AndroidColor.HSVToColor(floatArrayOf(hue, sat, value)))
+    }
+    var hexInput by remember { mutableStateOf(initialColor.toHexUpper()) }
+
+    val hueSpectrum = remember {
+        listOf(
+            Color(0xFFFF0000),
+            Color(0xFFFFFF00),
+            Color(0xFF00FF00),
+            Color(0xFF00FFFF),
+            Color(0xFF0000FF),
+            Color(0xFFFF00FF),
+            Color(0xFFFF0000)
+        )
+    }
+
+    fun syncHexFromHsv(h: Float, s: Float, v: Float) {
+        hexInput = Color(AndroidColor.HSVToColor(floatArrayOf(h, s, v))).toHexUpper()
+    }
+
+    GlassAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Accent Color") },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                // 2D Saturation x Value Color Plane
+                val pureHueColor = remember(hue) {
+                    Color(AndroidColor.HSVToColor(floatArrayOf(hue, 1f, 1f)))
+                }
+                val panelShape = RoundedCornerShape(14.dp)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(176.dp)
+                        .clip(panelShape)
+                        .border(1.dp, MaterialTheme.colorScheme.outline, panelShape)
+                        .pointerInput(Unit) {
+                            detectTapGestures { offset ->
+                                val newSat = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                val newVal = (1f - offset.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                sat = newSat
+                                value = newVal
+                                syncHexFromHsv(hue, newSat, newVal)
+                            }
+                        }
+                        .pointerInput(Unit) {
+                            detectDragGestures { change, _ ->
+                                change.consume()
+                                val pos = change.position
+                                val newSat = (pos.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                val newVal = (1f - pos.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                sat = newSat
+                                value = newVal
+                                syncHexFromHsv(hue, newSat, newVal)
+                            }
+                        }
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(Color.White, pureHueColor)
+                            )
+                        )
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(Color.Transparent, Color.Black)
+                            )
+                        )
+                        val cx = sat * size.width
+                        val cy = (1f - value) * size.height
+                        drawCircle(
+                            color = Color.Black.copy(alpha = 0.55f),
+                            radius = 11.dp.toPx(),
+                            center = Offset(cx, cy),
+                            style = Stroke(width = 3.dp.toPx())
+                        )
+                        drawCircle(
+                            color = selectedColor,
+                            radius = 8.5.dp.toPx(),
+                            center = Offset(cx, cy)
+                        )
+                        drawCircle(
+                            color = Color.White,
+                            radius = 9.5.dp.toPx(),
+                            center = Offset(cx, cy),
+                            style = Stroke(width = 2.dp.toPx())
+                        )
+                    }
+                }
+
+                // Full-Spectrum Hue Slider Bar
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(28.dp)
+                        .clip(CircleShape)
+                        .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                        .pointerInput(Unit) {
+                            detectTapGestures { offset ->
+                                val newHue = ((offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)) * 360f
+                                hue = newHue
+                                syncHexFromHsv(newHue, sat, value)
+                            }
+                        }
+                        .pointerInput(Unit) {
+                            detectDragGestures { change, _ ->
+                                change.consume()
+                                val newHue = ((change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)) * 360f
+                                hue = newHue
+                                syncHexFromHsv(newHue, sat, value)
+                            }
+                        }
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        drawRect(brush = Brush.horizontalGradient(colors = hueSpectrum))
+                        val thumbX = ((hue / 360f).coerceIn(0f, 1f) * size.width)
+                            .coerceIn(10.dp.toPx(), size.width - 10.dp.toPx())
+                        val center = Offset(thumbX, size.height / 2f)
+                        drawCircle(
+                            color = Color.Black.copy(alpha = 0.45f),
+                            radius = 11.dp.toPx(),
+                            center = center,
+                            style = Stroke(width = 2.5.dp.toPx())
+                        )
+                        drawCircle(
+                            color = pureHueColor,
+                            radius = 8.5.dp.toPx(),
+                            center = center
+                        )
+                        drawCircle(
+                            color = Color.White,
+                            radius = 9.5.dp.toPx(),
+                            center = center,
+                            style = Stroke(width = 2.dp.toPx())
+                        )
+                    }
+                }
+
+                // Live Preview Swatch + Editable Hex Code
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(46.dp)
                             .clip(CircleShape)
-                            .background(parsed ?: accentColor)
-                            .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                            .background(selectedColor)
+                            .border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape)
                     )
                     OutlinedTextField(
                         value = hexInput,
-                        onValueChange = { hexInput = it.take(7) },
+                        onValueChange = { raw ->
+                            val upper = raw.uppercase().take(7)
+                            hexInput = upper
+                            val clean = if (upper.startsWith("#")) upper else "#$upper"
+                            if (clean.length == 7) {
+                                try {
+                                    val parsedInt = AndroidColor.parseColor(clean)
+                                    val hsv = FloatArray(3)
+                                    AndroidColor.colorToHSV(parsedInt, hsv)
+                                    hue = hsv[0]
+                                    sat = hsv[1]
+                                    value = hsv[2]
+                                } catch (_: Exception) {
+                                }
+                            }
+                        },
                         label = { Text("Hex") },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
                 }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        parsed?.let { viewModel.setAccentColor(it) }
-                        showCustomHexDialog = false
-                    },
-                    enabled = parsed != null
-                ) {
-                    Text("Apply")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCustomHexDialog = false }) { Text("Cancel") }
             }
-        )
-    }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onApply(selectedColor) },
+                modifier = Modifier.testTag("color_picker_apply_button")
+            ) {
+                Text("Apply")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
 }
 
 @Composable

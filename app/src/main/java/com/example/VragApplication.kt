@@ -30,8 +30,8 @@ class VragApplication : Application(), ImageLoaderFactory {
         // Cap concurrent bitmap decodes to 1 on low-end 4-core CPUs (e.g. MT6739W)
         // so Main Thread & RenderThread always have free cores during fast list flings.
         val decodeDispatcher = Dispatchers.IO.limitedParallelism(DevicePerf.coilParallelism)
-        val memPercent = if (DevicePerf.isLowRam) 0.08 else 0.10
-        val diskBytes = if (DevicePerf.isLowRam) 16L * 1024L * 1024L else 24L * 1024L * 1024L
+        val memPercent = if (DevicePerf.isLowRam) 0.12 else 0.16
+        val diskBytes = if (DevicePerf.isLowRam) 16L * 1024L * 1024L else 28L * 1024L * 1024L
 
         return ImageLoader.Builder(this)
             .fetcherDispatcher(decodeDispatcher)
