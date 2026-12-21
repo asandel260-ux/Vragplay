@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -158,11 +159,8 @@ fun PlayerContent(
 
     // Breathing cover art driven by custom FLUID_COVER cubic-bezier curve
     val artScale by animateFloatAsState(
-        targetValue = if (isPlaying) 1.0f else 0.90f,
-        animationSpec = tween(
-            durationMillis = StudioMotion.COVER_BREATHE_MS,
-            easing = StudioMotion.FLUID_COVER
-        ),
+        targetValue = if (isPlaying) 1.0f else 0.86f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = 260f),
         label = "art_scale"
     )
 

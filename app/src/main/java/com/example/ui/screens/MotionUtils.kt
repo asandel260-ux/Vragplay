@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.LinearEasing
@@ -155,14 +158,12 @@ fun Modifier.heroPressClick(
     pressedScale: Float = 0.93f,
     onClick: () -> Unit
 ): Modifier {
+    val haptics = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (isPressed && enabled) pressedScale else 1f,
-        animationSpec = tween(
-            durationMillis = if (isPressed) 90 else StudioMotion.FAST_MS,
-            easing = StudioMotion.TACTILE_SNAP
-        ),
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = 700f),
         label = "hero_press"
     )
     return this
@@ -175,7 +176,10 @@ fun Modifier.heroPressClick(
             interactionSource = interactionSource,
             indication = ripple(),
             enabled = enabled,
-            onClick = onClick
+            onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            }
         )
 }
 
