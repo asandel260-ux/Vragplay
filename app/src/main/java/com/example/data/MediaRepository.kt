@@ -262,12 +262,15 @@ class MediaRepository(private val context: Context) {
             try {
                 var displayName = "Imported Track"
                 var fileSize = 0L
+                var modifiedSec = 0L
                 context.contentResolver.query(uri, null, null, null, null)?.use { c ->
                     val nameIdx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                     val sizeIdx = c.getColumnIndex(OpenableColumns.SIZE)
                     if (c.moveToFirst()) {
                         if (nameIdx != -1) displayName = c.getString(nameIdx) ?: displayName
                         if (sizeIdx != -1) fileSize = c.getLong(sizeIdx)
+                        val modIdx = c.getColumnIndex("last_modified")
+                        if (modIdx != -1) modifiedSec = c.getLong(modIdx) / 1000L
                     }
                 }
 
@@ -320,7 +323,7 @@ class MediaRepository(private val context: Context) {
                         albumId = 0L,
                         year = year,
                         path = "",
-                        dateAdded = System.currentTimeMillis() / 1000L,
+                        dateAdded = modifiedSec,
                         size = fileSize,
                         mimeType = mime,
                         genre = genre
