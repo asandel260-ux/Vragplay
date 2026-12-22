@@ -195,6 +195,22 @@ fun HomeContent(
             }
         }
 
+        if (songs.isNotEmpty()) {
+            item(key = "home_shuffle_all") {
+                androidx.compose.material3.Button(
+                    onClick = { viewModel.playFromList(songs.random(), songs, "Library", shuffle = true) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 20.dp, end = 20.dp, bottom = 14.dp)
+                        .height(52.dp)
+                        .testTag("home_shuffle_all_button")
+                ) {
+                    Icon(Icons.Default.Shuffle, contentDescription = null)
+                    Text("Shuffle all ${songs.size} songs", modifier = Modifier.padding(start = 8.dp))
+                }
+            }
+        }
+
         // 2. Proven 2x2 Quick-Access Compact Grid (fast one-handed thumb access)
         item(key = "home_quick_grid") {
             val firstPlaylist = playlists.firstOrNull()

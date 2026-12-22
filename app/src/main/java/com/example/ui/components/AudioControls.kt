@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -101,19 +102,13 @@ fun VragScrubber(
     var isDragging by remember { mutableStateOf(false) }
 
     val trackHeight by animateDpAsState(
-        targetValue = if (isDragging) 7.dp else 3.5.dp,
-        animationSpec = tween(
-            durationMillis = com.example.ui.screens.StudioMotion.MICRO_MS,
-            easing = com.example.ui.screens.StudioMotion.TACTILE_SNAP
-        ),
+        targetValue = if (isDragging) 12.dp else 5.dp,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 500f),
         label = "scrubber_track_h"
     )
     val thumbRadius by animateDpAsState(
-        targetValue = if (isDragging) 8.dp else 4.5.dp,
-        animationSpec = tween(
-            durationMillis = com.example.ui.screens.StudioMotion.MICRO_MS,
-            easing = com.example.ui.screens.StudioMotion.TACTILE_SNAP
-        ),
+        targetValue = if (isDragging) 10.dp else 5.dp,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 500f),
         label = "scrubber_thumb_r"
     )
 

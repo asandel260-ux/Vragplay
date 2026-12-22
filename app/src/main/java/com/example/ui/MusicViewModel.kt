@@ -245,7 +245,9 @@ class MusicViewModel(
                         )
                     } else {
                         syncFromExistingController(controller)
+                        restoreLastSession()
                     }
+                    startSessionSaver()
                 } catch (_: Throwable) {
                     mediaControllerFuture = null
                 }
@@ -344,7 +346,10 @@ class MusicViewModel(
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                if (_sleepAfterCurrentTrack.value && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                if (_sleepAfterCurrentTrack.value &&
+                    (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
+                        reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT)
+                ) {
                     _sleepAfterCurrentTrack.value = false
                     safeController { it.pause() }
                     _isPlaying.value = false
@@ -359,6 +364,56 @@ class MusicViewModel(
                 }
             }
         })
+    }
+
+    private var sessionSaver: kotlinx.coroutines.Job? = null
+    private var sessionRestored = false
+
+    /** Remembers the queue and position so playback can resume after the app is closed. */
+    private fun startSessionSaver() {
+        if (sessionSaver?.isActive == true) return
+        sessionSaver = viewModelScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(5000L)
+                val c = mediaController ?: continue
+                val count = c.mediaItemCount
+                if (count == 0) continue
+                val current = c.currentMediaItemIndex
+                val from = (current - 50).coerceAtLeast(0)
+                val to = (from + 200).coerceAtMost(count)
+                val ids = (from until to).joinToString(",") { c.getMediaItemAt(it).mediaId }
+                sharedPrefs?.edit()
+                    ?.putString("session_ids", ids)
+                    ?.putInt("session_index", current - from)
+                    ?.putLong("session_position", c.currentPosition)
+                    ?.apply()
+            }
+        }
+    }
+
+    /** Loads the saved queue, paused, once both the player and the library are ready. */
+    private fun restoreLastSession() {
+        if (sessionRestored) return
+        val controller = mediaController ?: return
+        val library = _songs.value.associateBy { it.id }
+        if (library.isEmpty()) return
+        sessionRestored = true
+        if (controller.mediaItemCount > 0 || pendingPlayRequest != null) return
+        val prefs = sharedPrefs ?: return
+        val ids = prefs.getString("session_ids", null)?.split(",")?.mapNotNull { it.toLongOrNull() } ?: return
+        val savedIndex = prefs.getInt("session_index", 0)
+        val savedId = ids.getOrNull(savedIndex)
+        val queue = ids.mapNotNull { library[it] }
+        if (queue.isEmpty()) return
+        val index = queue.indexOfFirst { it.id == savedId }
+        val position = if (index >= 0) prefs.getLong("session_position", 0L) else 0L
+        val start = index.coerceAtLeast(0)
+        _queue.value = queue
+        _currentSong.value = queue[start]
+        safeController {
+            it.setMediaItems(queue.map { song -> song.toMediaItem() }, start, position)
+            it.prepare()
+        }
     }
 
     private fun syncFromExistingController(controller: MediaController) {
@@ -401,10 +456,15 @@ class MusicViewModel(
             }
             _songs.value = sorted
 
+            mediaController?.let {
+                if (queueSyncJob?.isActive != true && it.mediaItemCount > 0) syncFromExistingController(it)
+            }
+
             if (_queue.value.isEmpty() && sorted.isNotEmpty()) {
                 _queue.value = sorted
                 _activeQueueSource.value = "Library"
             }
+            restoreLastSession()
 
             try {
                 mediaController?.currentMediaItem?.mediaId?.toLongOrNull()?.let { activeId ->
@@ -694,6 +754,7 @@ class MusicViewModel(
 
     fun clearUpcomingQueue() {
         val current = _currentSong.value ?: return
+        queueSyncJob?.cancel()
         _queue.value = listOf(current)
         safeController { controller ->
             val currentIdx = controller.currentMediaItemIndex
@@ -710,7 +771,7 @@ class MusicViewModel(
     }
 
     fun saveQueueAsPlaylist(name: String) {
-        val trimmed = name.trim()
+        val trimmed = sanitizePlaylistName(name)
         if (trimmed.isEmpty() || _queue.value.isEmpty()) return
         val newPlaylist = Playlist(
             name = trimmed,
@@ -1195,7 +1256,9 @@ class MusicViewModel(
                 val remaining = (targetEndMs - System.currentTimeMillis()).coerceAtLeast(0L)
                 _sleepTimerRemainingMs.value = remaining
                 if (remaining == 0L) {
-                    stopPlayback()
+                    safeController { it.pause() }
+                    _isPlaying.value = false
+                    statsRepository.flushPlayTime()
                     showMessage("Sleep timer paused playback")
                     break
                 }
