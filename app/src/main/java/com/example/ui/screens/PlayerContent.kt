@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
@@ -502,7 +505,7 @@ fun PlayerContent(
                 // Pure un-transformed anchor slot
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(0.90f)
+                        .fillMaxWidth(0.94f)
                         .aspectRatio(1f)
                         .captureLiquidAnchor({ anchors.rootOrigin() }, anchors.fullArt)
                 ) {
@@ -683,8 +686,18 @@ fun PlayerContent(
                                     }
                                 }
                         ) {
-                            Text(
-                                text = song?.title ?: "Not Playing",
+                            AnimatedContent(
+                                targetState = song,
+                                contentKey = { it?.id },
+                                transitionSpec = {
+                                    (slideInVertically { it / 3 } + fadeIn(tween(260))) togetherWith
+                                        (slideOutVertically { -it / 3 } + fadeOut(tween(140)))
+                                },
+                                label = "track_text"
+                            ) { track ->
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Text(
+                                text = track?.title ?: "Not Playing",
                                 style = MaterialTheme.typography.headlineMedium,
                                 color = MaterialTheme.colorScheme.onBackground,
                                 maxLines = 1,
@@ -692,18 +705,20 @@ fun PlayerContent(
                             )
                             Spacer(modifier = Modifier.height(3.dp))
                             Text(
-                                text = song?.artist ?: "",
+                                text = track?.artist ?: "",
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.68f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                                }
+                            }
                         }
                     }
 
                     val likeScale by animateFloatAsState(
-                        targetValue = if (isLiked) 1.0f else 0.92f,
-                        animationSpec = tween(StudioMotion.FAST_MS, easing = StudioMotion.TACTILE_SNAP),
+                        targetValue = if (isLiked) 1.12f else 0.92f,
+                        animationSpec = spring(dampingRatio = 0.4f, stiffness = 500f),
                         label = "like_scale"
                     )
                     IconButton(
@@ -799,6 +814,12 @@ fun PlayerContent(
                             modifier = Modifier.size(38.dp)
                         )
                     }
+                    val playCorner by animateIntAsState(
+                        targetValue = if (isPlaying) 32 else 50,
+                        animationSpec = spring(dampingRatio = 0.6f, stiffness = 350f),
+                        label = "play_corner"
+                    )
+
 
                     // SHARED ELEMENT #3: Hero Play/Pause Circle -> Elastic Oval (Drawing 3) -> MiniPlayer Play/Pause
                     Box(
@@ -848,18 +869,27 @@ fun PlayerContent(
                                         val collapse = 1f - expandProgress().coerceIn(0f, 1f)
                                         alpha = (1f - liquidSmoothStep(0.50f, 0.90f, collapse)).coerceIn(0f, 1f)
                                     }
-                                    .clip(CircleShape)
+                                    .clip(RoundedCornerShape(percent = playCorner))
                                     .background(MaterialTheme.colorScheme.onBackground)
                                     .heroPressClick(pressedScale = 0.91f, onClick = onPlayPauseToggle)
                                     .testTag("player_play_pause_button"),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                    contentDescription = if (isPlaying) "Pause" else "Play",
-                                    tint = MaterialTheme.colorScheme.background,
-                                    modifier = Modifier.size(36.dp)
-                                )
+                                AnimatedContent(
+                                    targetState = isPlaying,
+                                    transitionSpec = {
+                                        (scaleIn(initialScale = 0.5f) + fadeIn()) togetherWith
+                                            (scaleOut(targetScale = 0.5f) + fadeOut())
+                                    },
+                                    label = "play_icon"
+                                ) { playing ->
+                                    Icon(
+                                        imageVector = if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                        contentDescription = if (playing) "Pause" else "Play",
+                                        tint = MaterialTheme.colorScheme.background,
+                                        modifier = Modifier.size(36.dp)
+                                    )
+                                }
                             }
 
                             // Layer B: Crisp MiniPlayer-colored icon materializing on the exact same center
