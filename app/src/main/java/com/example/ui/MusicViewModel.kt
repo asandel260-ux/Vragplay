@@ -344,7 +344,10 @@ class MusicViewModel(
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                if (_sleepAfterCurrentTrack.value && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                if (_sleepAfterCurrentTrack.value &&
+                    (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
+                        reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT)
+                ) {
                     _sleepAfterCurrentTrack.value = false
                     safeController { it.pause() }
                     _isPlaying.value = false
@@ -400,6 +403,10 @@ class MusicViewModel(
                 sortSongsList(audioFiles, _sortType.value, _sortAscending.value)
             }
             _songs.value = sorted
+
+            mediaController?.let {
+                if (queueSyncJob?.isActive != true && it.mediaItemCount > 0) syncFromExistingController(it)
+            }
 
             if (_queue.value.isEmpty() && sorted.isNotEmpty()) {
                 _queue.value = sorted
@@ -694,6 +701,7 @@ class MusicViewModel(
 
     fun clearUpcomingQueue() {
         val current = _currentSong.value ?: return
+        queueSyncJob?.cancel()
         _queue.value = listOf(current)
         safeController { controller ->
             val currentIdx = controller.currentMediaItemIndex
@@ -710,7 +718,7 @@ class MusicViewModel(
     }
 
     fun saveQueueAsPlaylist(name: String) {
-        val trimmed = name.trim()
+        val trimmed = sanitizePlaylistName(name)
         if (trimmed.isEmpty() || _queue.value.isEmpty()) return
         val newPlaylist = Playlist(
             name = trimmed,
@@ -1195,7 +1203,9 @@ class MusicViewModel(
                 val remaining = (targetEndMs - System.currentTimeMillis()).coerceAtLeast(0L)
                 _sleepTimerRemainingMs.value = remaining
                 if (remaining == 0L) {
-                    stopPlayback()
+                    safeController { it.pause() }
+                    _isPlaying.value = false
+                    statsRepository.flushPlayTime()
                     showMessage("Sleep timer paused playback")
                     break
                 }
