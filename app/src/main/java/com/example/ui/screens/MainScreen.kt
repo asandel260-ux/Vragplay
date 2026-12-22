@@ -601,18 +601,24 @@ fun MainScreen(
                                     }
                                 ),
                             enterTransition = {
-                                fadeIn(StudioMotion.standardSpec(StudioMotion.FAST_MS)) +
-                                    scaleIn(StudioMotion.standardSpec(StudioMotion.FAST_MS), initialScale = 0.985f)
+                                val dir = tabDirection(initialState.destination.route, targetState.destination.route)
+                                slideInHorizontally(StudioMotion.emphasizedEnterSpec()) { dir * it / 8 } +
+                                    fadeIn(StudioMotion.standardSpec())
                             },
                             exitTransition = {
-                                fadeOut(StudioMotion.standardSpec(StudioMotion.MICRO_MS))
+                                val dir = tabDirection(initialState.destination.route, targetState.destination.route)
+                                slideOutHorizontally(StudioMotion.standardSpec(StudioMotion.FAST_MS)) { -dir * it / 12 } +
+                                    fadeOut(StudioMotion.standardSpec(StudioMotion.MICRO_MS))
                             },
                             popEnterTransition = {
-                                fadeIn(StudioMotion.standardSpec(StudioMotion.FAST_MS)) +
-                                    scaleIn(StudioMotion.standardSpec(StudioMotion.FAST_MS), initialScale = 0.985f)
+                                val dir = tabDirection(initialState.destination.route, targetState.destination.route)
+                                slideInHorizontally(StudioMotion.emphasizedEnterSpec()) { dir * it / 8 } +
+                                    fadeIn(StudioMotion.standardSpec())
                             },
                             popExitTransition = {
-                                fadeOut(StudioMotion.standardSpec(StudioMotion.MICRO_MS))
+                                val dir = tabDirection(initialState.destination.route, targetState.destination.route)
+                                slideOutHorizontally(StudioMotion.standardSpec(StudioMotion.FAST_MS)) { -dir * it / 12 } +
+                                    fadeOut(StudioMotion.standardSpec(StudioMotion.MICRO_MS))
                             }
                         ) {
                             composable(Screen.Home.route) {
@@ -1088,6 +1094,15 @@ private val TOP_LEVEL_ROUTES = setOf(
     Screen.Library.route,
     Screen.Profile.route
 )
+
+private val TAB_ORDER = listOf("home", "search", "library", "profile", "settings")
+
+/** +1 when moving right along the tab bar (or deeper), -1 when moving back. */
+private fun tabDirection(from: String?, to: String?): Int {
+    val a = TAB_ORDER.indexOf(from)
+    val b = TAB_ORDER.indexOf(to)
+    return if ((b >= 0 && b < a) || (a < 0 && b >= 0)) -1 else 1
+}
 
 private fun navigateToTopTab(navController: NavHostController, route: String) {
     val currentRoute = navController.currentBackStackEntry?.destination?.route
